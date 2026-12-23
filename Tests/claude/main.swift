@@ -30,11 +30,11 @@ check("counts conversations, not files", ClaudeStatus(notes: [note("a", .working
 check("a waiting subagent isn't hidden by its busy siblings",
       urgent([note("a", .working, at: 5), note("a", .waiting, agent: "x"), note("a", .working, agent: "y", at: 6)], after: 7) == .waiting)
 check("not finished while a background subagent works", urgent([note("a", .finished, at: 5), note("a", .working, agent: "x")], after: 6) == .working)
-check("finished shows for five minutes", urgent([note("a", .finished)], after: 299) == .finished && urgent([note("a", .finished)], after: 300) == nil)
+check("finished shows for 90 seconds", urgent([note("a", .finished)], after: 89) == .finished && urgent([note("a", .finished)], after: 90) == nil)
 check("abandoned work is forgotten after 20 minutes", urgent([note("a", .working)], after: 1199) == .working && urgent([note("a", .working)], after: 1200) == nil)
 check("a question left overnight still shows", urgent([note("a", .waiting)], after: 8 * 3600) == .waiting)
 check("a date in the future is ignored", urgent([note("a", .finished, at: 3600)]) == nil)
-check("knows when to look again", ClaudeStatus.nextExpiry(of: [note("a", .working), note("b", .finished, at: 10)], now: start.addingTimeInterval(20)) == start.addingTimeInterval(310))
+check("knows when to look again", ClaudeStatus.nextExpiry(of: [note("a", .working), note("b", .finished, at: 10)], now: start.addingTimeInterval(20)) == start.addingTimeInterval(100))
 check("nothing to look again for", ClaudeStatus.nextExpiry(of: [note("a", .finished)], now: start.addingTimeInterval(999)) == nil)
 
 // MARK: Reading untrusted files
@@ -248,7 +248,7 @@ check("junk, pipes, links and old process ids are ignored", monitor.status.mostU
 check("junk and dead notes are tidied away", !listing().contains("reused") && !listing().contains("junk"))
 hook("Stop")
 check("still works next to junk", wait { monitor.status.mostUrgent == .finished })
-offset = 299.2 // Nearly five minutes later. The next event sets the timer.
+offset = 89.2 // Nearly 90 seconds later. The next event sets the timer.
 hook("SubagentStart", agent: "agent-1"); hook("SubagentStop", agent: "agent-1")
 check("finished goes away by itself", wait { monitor.status.mostUrgent == nil })
 offset = 0
