@@ -37,9 +37,9 @@ final class IslandController {
 
     // MARK: Setup
 
-    init(settings: Settings) {
+    init(settings: Settings, timer: CountdownTimer = CountdownTimer()) {
         self.settings = settings
-        model = IslandModel(settings: settings)
+        model = IslandModel(settings: settings, timer: timer)
     }
 
     func start() {

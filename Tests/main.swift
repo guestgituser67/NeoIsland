@@ -203,6 +203,46 @@ if group == "clicks" {
     check("panel never became key", !rig.panel.isKeyWindow && !NSApp.isActive)
 }
 
+// MARK: Whole island
+/// Runs the real controller, so a second pill shows (and rings once) at the top of the screen for a few seconds.
+if group == "island" {
+    func wait(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
+    let settings = testSettings()
+    settings.hidesInFullScreen = false
+    settings.showsMusic = false
+    var clock: TimeInterval = 0
+    let island = IslandController(settings: settings, timer: CountdownTimer(now: { clock }))
+    island.start()
+    let model = island.model
+    check("starts small", model.presentation == .collapsed)
+
+    island.model.battery.onEvent?(.unplugged)
+    check("battery pop-up opens", model.presentation == .battery(.unplugged) && model.size.width == 260)
+    wait(3.3)
+    check("battery pop-up closes by itself", model.presentation == .collapsed && model.size.width == 180)
+
+    model.timer.start(minutes: 5)
+    check("running timer keeps the pill small", model.presentation == .collapsed)
+    clock = 301; model.timer.tick()
+    check("alarm opens the pill", model.presentation == .timerDone)
+    check("alarm sound exists", NSSound(named: "Glass") != nil)
+    island.model.battery.onEvent?(.low)
+    check("battery news doesn't replace the alarm", model.presentation == .timerDone)
+    wait(0.5)
+    model.timer.cancel()
+    check("dismissing closes it", model.presentation == .collapsed)
+
+    model.timer.start(minutes: 5)
+    settings.showsTimer = false
+    settings.pillWidth = 220
+    wait(0.2)
+    check("turning the timer off cancels it", model.timer.phase == .idle)
+    check("width changes at once", model.size.width == 220)
+    settings.showsBattery = false
+    wait(0.2)
+    check("turning battery off clears it", model.battery.state == nil)
+}
+
 // MARK: Snapshots
 /// Draws a state exactly as the app does, over a grey background so the black shape shows.
 func snapshot(_ name: String, _ model: IslandModel, _ presentation: Presentation) {

@@ -15,13 +15,14 @@ final class IslandModel: ObservableObject {
 
     let settings: Settings
     let battery = BatteryMonitor()
-    let timer = CountdownTimer()
+    let timer: CountdownTimer
     let music = MusicController()
 
     static let expandedWidth: CGFloat = 400
 
-    init(settings: Settings) {
+    init(settings: Settings, timer: CountdownTimer = CountdownTimer()) {
         self.settings = settings
+        self.timer = timer
         size = Self.collapsedSize(width: settings.pillWidth)
         topInset = settings.topInset
     }

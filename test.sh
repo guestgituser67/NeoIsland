@@ -10,7 +10,7 @@ xcrun swiftc -Onone -swift-version 5 -target "$(uname -m)-apple-macosx14.0" -mod
     $SOURCES Tests/main.swift -o build/tests
 
 # The groups don't depend on each other, so run them at the same time.
-test_groups=(logic timer music clicks snapshots)
+test_groups=(logic timer music clicks island snapshots)
 for name in $test_groups; do
     { build/tests $name "$PWD/build/snapshots"; echo "exit $?" } > "build/test-$name.log" 2>&1 &
 done
