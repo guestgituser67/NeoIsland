@@ -18,7 +18,7 @@ To quit, click the capsule icon in the menu bar and choose **Quit NeoIsland**. *
 
 - **Music:** shows the song, artist and artwork from Music or Spotify, with previous, play/pause and next. It never opens either app.
 - **Battery:** shows the percentage when the pill is open. It pops up briefly when you plug in, unplug or drop to 20%.
-- **Timer:** 5, 15 or 25 minutes, or pick a length with − and + (hold to go faster), then press the orange button. The countdown shows in the small pill. At the end it rings and stays open until you press Dismiss.
+- **Timer:** 1 or 5 minutes, or pick a length with − and + (hold to go faster), then press the orange button. The countdown shows in the small pill. At the end it rings and stays open until you press Dismiss.
 - **Calendar:** your next event with a countdown, a pop-up ten minutes before, and a Join button for Zoom, Meet and Teams calls. Click an event to open it in Google Calendar.
 - **Dictation:** press the microphone button or Control-Option-D, talk, and press it again. The words appear in the pill as you speak, then go in where your cursor was. Escape cancels.
 - **Claude Code:** shows when Claude is working, has finished, or is waiting for you.
@@ -159,7 +159,7 @@ Song details come from Music's and Spotify's AppleScript interfaces. The apps al
 - [ ] Plug in and unplug the charger: a pop-up shows for about three seconds.
 
 **Timer**
-- [ ] Set a 1 minute timer with −. The countdown shows in the small pill, then it rings and Dismiss works.
+- [ ] Press **1m**. The countdown shows in the small pill, then it rings and Dismiss works.
 - [ ] Start a timer, close the lid for a minute, open it: the time has moved on.
 
 **Music**

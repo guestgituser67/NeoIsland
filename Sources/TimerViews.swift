@@ -44,7 +44,7 @@ struct TimerRow: View {
         } else {
             HStack(spacing: 6) {
                 ForEach(CountdownTimer.presets, id: \.self) { minutes in
-                    Button { timer.start(minutes: minutes) } label: { Text("\(minutes)m").frame(width: 32) }
+                    Button { timer.start(minutes: minutes) } label: { Text("\(minutes)m").frame(width: 51) }
                         .accessibilityLabel("Start \(minutes) minute timer")
                 }
                 customPicker.padding(.leading, 4)

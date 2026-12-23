@@ -165,6 +165,8 @@ if group == "logic" {
 if group == "timer" {
     var clock: TimeInterval = 1000
     let t = CountdownTimer(now: { clock })
+    check("presets are 1 and 5 minutes", CountdownTimer.presets == [1, 5])
+    check("adjustable timer starts at 10 minutes", t.customMinutes == 10)
     t.start(minutes: 5)
     check("timer starts at 5:00", t.phase == .running && CountdownTimer.format(t.secondsLeft) == "5:00")
     clock += 60.5; t.tick()
@@ -302,7 +304,10 @@ if group == "clicks" {
     let model = IslandModel(settings: settings, dictation: pretendDictation())
     let rig = ClickRig(model)
     let row = model.size(for: .expanded).height - 30
-    rig.click(.expanded, x: 34, y: row)
+    rig.click(.expanded, x: 43, y: row)
+    check("clicking 1m starts it", model.timer.phase == .running && model.timer.minutes == 1)
+    model.timer.cancel()
+    rig.click(.expanded, x: 100, y: row)
     check("clicking 5m starts it", model.timer.phase == .running && model.timer.minutes == 5)
     rig.click(.expanded, x: 110, y: row)
     check("clicking pause pauses", model.timer.phase == .paused)

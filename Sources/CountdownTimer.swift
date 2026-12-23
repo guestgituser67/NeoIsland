@@ -12,7 +12,7 @@ final class CountdownTimer: ObservableObject {
     /// Called when the phase changes, so the island can resize.
     var onChange: (() -> Void)?
 
-    static let presets = [5, 15, 25]
+    static let presets = [1, 5]
     static let customRange = 1...180
 
     private let now: () -> TimeInterval
