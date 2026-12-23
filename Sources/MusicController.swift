@@ -35,6 +35,14 @@ final class MusicController: ObservableObject {
         return nil
     }
 
+    /// False when all there is to say is that nothing is playing.
+    var hasSomethingToShow: Bool {
+        switch status {
+        case .noAppOpen, .nothingPlaying: return false
+        case .track, .needsPermission, .denied: return true
+        }
+    }
+
     // MARK: On and off
 
     func start() {

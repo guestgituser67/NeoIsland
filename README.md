@@ -19,6 +19,7 @@ To quit, click the capsule icon in the menu bar and choose **Quit NeoIsland**. *
 - **Music:** shows the song, artist and artwork from Music or Spotify, with previous, play/pause and next. It never opens either app.
 - **Battery:** shows the percentage when the pill is open. It pops up briefly when you plug in, unplug or drop to 20%.
 - **Timer:** 5, 15 or 25 minutes, or pick a length with − and + (hold to go faster), then press the orange button. The countdown shows in the small pill. At the end it rings and stays open until you press Dismiss.
+- **Calendar:** your next event with a countdown, a pop-up ten minutes before, and a Join button for Zoom, Meet and Teams calls. Click an event to open it in Google Calendar.
 - **Settings:** pill width, distance from the top, each feature on or off, hide in full screen, launch at login.
 
 ## Connecting music (once per app)
@@ -31,6 +32,19 @@ If you pressed Don't Allow, the pill shows a **Settings** button. It opens Priva
 
 macOS may ask again after you rebuild, because the rebuilt app has a new local signature.
 
+## Adding a calendar
+
+1. In Google Calendar on the web, open **Settings**, choose the calendar on the left, and find **Secret address in iCal format**. Copy it. Other calendar services have a similar iCal link.
+2. In NeoIsland's Settings, under **Calendars**, paste it into **iCal link** and press **Add Calendar**.
+
+Treat the link like a password: anyone who has it can read that calendar. NeoIsland keeps links in your Keychain, never shows them again and never writes your events to disk. If a link ever gets out, reset it in Google Calendar.
+
+After you rebuild the app, macOS asks once whether NeoIsland may use the saved links, because the rebuilt app looks new to it. Enter your Mac password and press **Always Allow**.
+
+Calendars refresh every five minutes, on waking, and when you press **Refresh Now**. If one can't be reached, its last events stay on show and Settings says what is wrong. Google itself can take a while to put changes into an iCal link; NeoIsland can't speed that up.
+
+Invitations you declined are hidden when NeoIsland can tell whose calendar it is, which it can for your main Google calendar.
+
 ## Good to know
 
 - **Sleep:** time asleep counts towards a timer, but a sleeping Mac can't ring. If the timer ends while it sleeps, it rings on waking.
@@ -39,7 +53,7 @@ macOS may ask again after you rebuild, because the rebuilt app has a new local s
 - **Hidden menu bar:** if macOS is set to hide the menu bar on the desktop as well, a window filling the whole screen looks the same as a full-screen app, so the pill hides. Turn off "Hide in full-screen apps" if that bothers you.
 - **Moving the app:** if you use Launch at login, turn it off before moving the folder, then on again afterwards.
 - **Menu bar:** the pill covers the middle of the menu bar. If an app's menus reach that far, make the pill narrower or move it down in Settings.
-- **Internet:** used only to download Spotify's album artwork.
+- **Internet:** used only to download Spotify's album artwork and the calendars you add.
 
 ## Tests
 
@@ -62,7 +76,10 @@ cd ~/NeoIsland && swiftc Tests/live_hover.swift -o build/live_hover && build/liv
 | `IslandController` | Decides when the pill is open, small or hidden; handles the mouse |
 | `IslandPanel`, `IslandView`, `IslandGeometry`, `IslandModel` | The window, its drawing, its shape and its state |
 | `BatteryMonitor`, `CountdownTimer`, `MusicController`, `MusicScripts` | The features |
-| `BatteryViews`, `TimerViews`, `MusicViews` | How the features look |
+| `CalendarController`, `CalendarFetcher`, `CalendarLinks`, `CalendarOpener` | Keeping calendars up to date, their links, and opening events |
+| `ICalendar`, `CalendarFeed`, `Recurrence`, `CalendarTime`, `CalendarTimeZones`, `MeetingLink`, `CalendarAgenda` | Reading calendar files and choosing what is next |
+| `Popups`, `IslandPlan` | What matters most when several things happen at once |
+| `BatteryViews`, `TimerViews`, `MusicViews`, `CalendarViews` | How the features look |
 | `Settings`, `SettingsWindow` | Saved choices and the Settings window |
 
 The code avoids SwiftUI's `@State`, because in the macOS 27 SDK it needs a compiler plugin that comes only with Xcode. State lives in `ObservableObject` classes instead.
@@ -90,6 +107,13 @@ Song details come from Music's and Spotify's AppleScript interfaces. The apps al
 - [ ] Previous, play/pause and next work, and the pill updates when you skip in the music app itself.
 - [ ] Quit the music app: the pill clears and the app doesn't reopen.
 - [ ] Repeat with Spotify, if you use it.
+
+**Calendar**
+- [ ] Add your calendar's secret iCal link: the next event and its countdown are right.
+- [ ] Click the event: Google Calendar opens at that event, in its web app if you have one.
+- [ ] Ten minutes before an event with a video call, a pop-up appears and Join opens the call.
+- [ ] Turn Wi-Fi off and press Refresh Now: the events stay, and Settings says you're offline.
+- [ ] An invitation you declined, and a cancelled meeting, don't show.
 
 **Settings**
 - [ ] Both sliders move the pill as you drag, and each feature switch works.

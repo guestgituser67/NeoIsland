@@ -5,16 +5,28 @@ cd "${0:A:h}"
 mkdir -p build/snapshots
 SOURCES=(Sources/*.swift)
 SOURCES=(${SOURCES:#Sources/main.swift})
-xcrun swiftc -Onone -swift-version 5 -target "$(uname -m)-apple-macosx14.0" -module-name NeoIslandTests \
-    -framework AppKit -framework SwiftUI -framework IOKit -framework ServiceManagement \
-    $SOURCES Tests/main.swift -o build/tests
+# compile <optimisation> <output> <files…>, unless the output is already up to date
+compile() {
+    [[ -x $2 && -z "$(find "${@:3}" test.sh -newer "$2")" ]] && return
+    xcrun swiftc $1 -swift-version 5 -target "$(uname -m)-apple-macosx14.0" -module-name NeoIslandTests \
+        -framework AppKit -framework SwiftUI -framework IOKit -framework ServiceManagement \
+        "${@:3}" -o "$2"
+}
+compile -Onone build/tests $SOURCES Tests/main.swift &
+main_tests=$!
+# Optimised like the app, because it measures speed. Views aren't needed here.
+CALENDAR=(Sources/{ICalendar,MeetingLink,Recurrence}.swift Sources/Calendar{Agenda,Controller,Feed,Fetcher,Links,Opener,Time,TimeZones}.swift)
+compile -O build/calendar-tests $CALENDAR Tests/calendar/main.swift 2> /dev/null
+{ build/calendar-tests; echo "exit $?" } > build/test-calendar.log 2>&1 &
+wait $main_tests
 
 # The groups don't depend on each other, so run them at the same time.
-test_groups=(logic timer music clicks island hover snapshots)
+test_groups=(logic timer music clicks island hover events snapshots)
 for name in $test_groups; do
     { build/tests $name "$PWD/build/snapshots"; echo "exit $?" } > "build/test-$name.log" 2>&1 &
 done
 wait
+test_groups+=(calendar)
 
 failed=0
 for name in $test_groups; do

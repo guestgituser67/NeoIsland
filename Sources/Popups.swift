@@ -1,12 +1,27 @@
 /// News worth opening the pill for a few seconds.
 enum Popup: Equatable {
     case battery(BatteryEvent)
+    case calendar([CalendarEvent])
 
-    var seconds: Double { 3 }
+    var seconds: Double {
+        switch self {
+        case .battery: return 3
+        case .calendar: return 10
+        }
+    }
+
+    /// Stays as it is under the pointer, because opening the pill would move its button away.
+    var hasButton: Bool {
+        switch self {
+        case .battery: return false
+        case .calendar: return true
+        }
+    }
 
     /// Higher wins when two arrive together.
     var urgency: Int {
         switch self {
+        case .calendar: return 3
         case .battery(.low): return 2
         case .battery: return 1
         }
@@ -15,7 +30,7 @@ enum Popup: Equatable {
     /// Whether it should still be shown if the pill was hidden or busy when it arrived.
     var canWait: Bool {
         switch self {
-        case .battery(.low): return true
+        case .battery(.low), .calendar: return true
         case .battery: return false
         }
     }

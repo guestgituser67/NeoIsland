@@ -37,18 +37,19 @@ final class IslandController {
     private var safetyTimer: Timer?
     private var pendingCollapse: DispatchWorkItem?
 
-    private static let maxContentHeight: CGFloat = 220
+    private static let maxContentHeight: CGFloat = 260
     private static let overshootMargin: CGFloat = 40
 
     private var laterChecks: [DispatchWorkItem] = []
     private var spaceChangePending = false
     private var settingsWatcher: AnyCancellable?
+    private var contentWatcher: AnyCancellable?
 
     // MARK: Setup
 
-    init(settings: Settings, timer: CountdownTimer = CountdownTimer()) {
+    init(settings: Settings, timer: CountdownTimer = CountdownTimer(), calendars: CalendarController = CalendarController()) {
         self.settings = settings
-        model = IslandModel(settings: settings, timer: timer)
+        model = IslandModel(settings: settings, timer: timer, calendars: calendars)
     }
 
     func start() {
@@ -85,6 +86,11 @@ final class IslandController {
         ws.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in self?.didWake() }
         model.battery.onEvent = { [weak self] in self?.show(.battery($0)) }
         model.timer.onChange = { [weak self] in self?.timerChanged() }
+        model.calendars.onSoon = { [weak self] in self?.show(.calendar($0)) }
+        model.calendars.onOpen = { [weak self] in self?.close() }
+        // Rows come and go, so the pill may need a new size.
+        contentWatcher = Publishers.Merge(model.music.objectWillChange, model.calendars.objectWillChange)
+            .receive(on: DispatchQueue.main).sink { [weak self] in self?.render(animated: true) }
 
         applySettings()
         recheckFullScreen(spaceChanged: true)
@@ -102,11 +108,13 @@ final class IslandController {
         if finishedAsleep, model.timer.phase == .finished { alarm.start() }
         finishedAsleep = false
         model.music.refresh(after: 1)
+        model.calendars.wake()
     }
 
     private func applySettings() {
         settings.showsMusic ? model.music.start() : model.music.stop()
         settings.showsBattery ? model.battery.start() : model.battery.stop()
+        settings.showsCalendar ? model.calendars.start() : model.calendars.stop()
         if !settings.showsTimer { model.timer.cancel() }
         if let popup = popups.current, !isStillTrue(popup) { popups.finishCurrent() }
 
@@ -268,7 +276,7 @@ final class IslandController {
         guard hovering != isHovering else { return }
         isHovering = hovering
         if hovering {
-            popups.clear()
+            if popups.current?.hasButton != true { popups.clear() }
             model.music.pillOpened()
         }
         render(animated: true)
@@ -289,6 +297,7 @@ final class IslandController {
         switch popup {
         case .battery(.low): return model.battery.state?.isLow == true
         case .battery: return model.battery.state != nil
+        case .calendar(let events): return settings.showsCalendar && events.contains { $0.start > Date() }
         }
     }
 
@@ -303,8 +312,10 @@ final class IslandController {
         guard let popup = popups.current else { return }
         restingPointer = pointer()
         let work = DispatchWorkItem { [weak self] in
-            self?.popups.finishCurrent()
-            self?.render(animated: true)
+            guard let self else { return }
+            // Don't take a button away from under the pointer. Ask again later.
+            if self.isHovering, popup.hasButton { self.timedPopup = nil } else { self.popups.finishCurrent() }
+            self.render(animated: true)
         }
         popupDismissal = work
         DispatchQueue.main.asyncAfter(deadline: .now() + popup.seconds, execute: work)
@@ -316,18 +327,23 @@ final class IslandController {
             alarm.start()
         } else {
             alarm.stop()
-            if model.presentation == .timerDone {
-                isHovering = false
-                ignoreHoverUntilMouseLeaves = true
-            }
+            if model.presentation == .timerDone { close() }
         }
+        render(animated: true)
+    }
+
+    /// Closes the pill because its button was pressed, although the pointer is still on it.
+    private func close() {
+        isHovering = false
+        ignoreHoverUntilMouseLeaves = true
+        popups.finishCurrent()
         render(animated: true)
     }
 
     private var currentPresentation: Presentation {
         if model.timer.phase == .finished { return .timerDone } // Stays until dismissed.
+        if let popup = popups.current, !isHovering || popup.hasButton { return .popup(popup) }
         if isHovering { return .expanded }
-        if let popup = popups.current { return .popup(popup) }
         return .collapsed
     }
 

@@ -17,23 +17,36 @@ final class IslandModel: ObservableObject {
     let battery = BatteryMonitor()
     let timer: CountdownTimer
     let music = MusicController()
+    let calendars: CalendarController
 
     static let expandedWidth: CGFloat = 400
 
-    init(settings: Settings, timer: CountdownTimer = CountdownTimer()) {
+    init(settings: Settings, timer: CountdownTimer = CountdownTimer(), calendars: CalendarController = CalendarController()) {
         self.settings = settings
         self.timer = timer
+        self.calendars = calendars
         size = Self.collapsedSize(width: settings.pillWidth)
         topInset = settings.topInset
     }
 
-    private var expandedHeight: CGFloat {
-        switch (settings.showsMusic, settings.showsTimer || settings.showsBattery) {
-        case (true, true): return 116
-        case (true, false): return 76
-        case (false, true): return 60
-        case (false, false): return 44
-        }
+    /// What there is to show in the open pill.
+    var rows: [IslandRow] {
+        var rows: [IslandRow] = []
+        if settings.showsMusic { rows.append(.music) }
+        // Calendars take up no room until one has been added. One line says so if nothing is coming up.
+        if settings.showsCalendar, !calendars.sources.isEmpty { rows.append(.events(max(calendars.upcoming.count, 1))) }
+        if settings.showsTimer || settings.showsBattery { rows.append(.controls) }
+        // "No music playing" only earns its place when there is nothing better to show.
+        if rows.first == .music, rows.contains(where: { $0 != .music && $0 != .controls }), !music.hasSomethingToShow { rows.removeFirst() }
+        return rows.isEmpty ? [.nothing] : rows
+    }
+
+    var smallPill: SmallPill {
+        SmallPill.choose(IslandActivity(
+            secondsToEvent: calendars.imminent.map { $0.start.timeIntervalSince(calendars.now) },
+            secondsOnTimer: timer.phase == .running ? TimeInterval(timer.secondsLeft) : nil,
+            isTimerPaused: timer.phase == .paused,
+            isMusicPlaying: music.playingTrack != nil))
     }
 
     static func collapsedSize(width: CGFloat) -> PillSize {
@@ -43,8 +56,11 @@ final class IslandModel: ObservableObject {
     func size(for presentation: Presentation) -> PillSize {
         switch presentation {
         case .collapsed: return Self.collapsedSize(width: settings.pillWidth)
-        case .expanded: return PillSize(width: Self.expandedWidth, height: expandedHeight, radius: min(30, expandedHeight / 2))
+        case .expanded:
+            let height = IslandRow.height(of: rows)
+            return PillSize(width: Self.expandedWidth, height: height, radius: min(30, height / 2))
         case .popup(.battery): return PillSize(width: 260, height: 40, radius: 20)
+        case .popup(.calendar): return PillSize(width: 340, height: 52, radius: 26)
         case .timerDone: return PillSize(width: 300, height: 52, radius: 26)
         }
     }

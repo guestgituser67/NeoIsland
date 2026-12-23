@@ -91,6 +91,17 @@ if group == "logic" {
     check("unless it's no longer true", stale.current == nil)
 }
 
+// MARK: What the small pill shows
+if group == "logic" {
+    func pill(event: Double? = nil, timer: Double? = nil, paused: Bool = false, music: Bool = false) -> SmallPill {
+        SmallPill.choose(IslandActivity(secondsToEvent: event, secondsOnTimer: timer, isTimerPaused: paused, isMusicPlaying: music))
+    }
+    check("nothing going on", pill() == .empty)
+    check("a running timer beats music", pill(timer: 900, music: true) == .timer)
+    check("a near event beats music and a paused timer", pill(event: 500, paused: true, music: true) == .event)
+    check("the countdown that ends first wins", pill(event: 500, timer: 499) == .timer && pill(event: 499, timer: 500) == .event)
+}
+
 // MARK: Settings
 if group == "logic" {
     let s = testSettings()
@@ -402,6 +413,75 @@ if group == "hover" {
     check("never activated", !NSApp.isActive)
 }
 
+// MARK: Calendar in the island
+/// Made-up calendars. Minutes are counted from now.
+final class MadeUpCalendars: CalendarLinkStore {
+    var links: [UUID: URL] = [:]
+    var file = ""
+    func load() throws -> [UUID: URL] { links }
+    func save(_ links: [UUID: URL]) throws { self.links = links }
+
+    func set(_ events: [(title: String, start: Double, length: Double, link: String)]) {
+        let format = DateFormatter()
+        (format.dateFormat, format.timeZone, format.locale) = ("yyyyMMdd'T'HHmmss'Z'", TimeZone(identifier: "UTC"), Locale(identifier: "en_US_POSIX"))
+        let time = { (minutes: Double) in format.string(from: Date().addingTimeInterval(minutes * 60)) }
+        file = "BEGIN:VCALENDAR\r\n" + events.map {
+            "BEGIN:VEVENT\r\nUID:\($0.title)@example.com\r\nSUMMARY:\($0.title)\r\nDTSTART:\(time($0.start))\r\nDTEND:\(time($0.start + $0.length))\r\nLOCATION:\($0.link)\r\nEND:VEVENT\r\n"
+        }.joined() + "END:VCALENDAR\r\n"
+    }
+
+    func controller() -> CalendarController {
+        CalendarController(defaults: MemoryDefaults(), store: self) { [self] _, finish in
+            let data = Data(file.utf8)
+            DispatchQueue.global().async { finish(.success(data)) }
+        }
+    }
+}
+if group == "events" {
+    func wait(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
+    let settings = testSettings()
+    settings.hidesInFullScreen = false
+    settings.showsMusic = true
+    settings.showsTimer = true
+    settings.showsBattery = true
+    let madeUp = MadeUpCalendars()
+    let island = IslandController(settings: settings, calendars: madeUp.controller())
+    let model = island.model
+    model.music.look = { _ in .noAppOpen }
+    var isOnPill = false
+    let screen = NSScreen.screens[0].frame
+    island.pointer = { CGPoint(x: screen.midX, y: screen.maxY - (isOnPill ? 15 : 500)) }
+    island.start(); wait(0.2)
+    check("without calendars nothing changes", model.rows == [.music, .controls])
+
+    madeUp.set([("Later", 200, 30, "")])
+    check("adds a calendar", model.calendars.add(name: "Work", link: "webcal://example.com/made-up.ics") == nil)
+    check("the link goes to the store only", madeUp.links.values.map(\.absoluteString) == ["https://example.com/made-up.ics"] || { wait(0.2); return madeUp.links.count == 1 }())
+    wait(0.4)
+    check("an event replaces 'No music playing'", model.rows == [.events(1), .controls])
+    check("a distant event leaves the small pill alone", model.presentation == .collapsed && model.smallPill == .empty)
+
+    madeUp.set([("Now", -5, 30, ""), ("Standup", 8, 30, "https://meet.google.com/abc-defg-hij"), ("Lunch", 60, 30, "")])
+    model.calendars.refresh(); wait(0.4)
+    guard case .popup(.calendar(let soon)) = model.presentation else { print("FAIL ten-minute pop-up"); exit(1) }
+    check("pops up within ten minutes of an event", soon.map(\.title) == ["Standup"] && soon[0].meeting?.service == .meet)
+    check("shows what's on now and next", model.calendars.upcoming.map(\.title) == ["Now", "Standup"] && model.rows == [.events(2), .controls])
+    isOnPill = true; island.mouseChanged(); wait(0.1)
+    check("the pop-up stays put under the pointer, so Join can be pressed", model.presentation == .popup(.calendar(soon)))
+    model.calendars.onOpen?()
+    check("opening something closes it", model.presentation == .collapsed)
+    island.mouseChanged()
+    check("and it stays closed until the pointer leaves", model.presentation == .collapsed)
+    isOnPill = false; island.mouseChanged()
+    check("then the small pill counts down", model.smallPill == .event)
+    model.calendars.refresh(); wait(0.4)
+    check("the same event doesn't pop up twice", model.presentation == .collapsed)
+    isOnPill = true; island.mouseChanged()
+    check("hovering opens the pill to fit", model.presentation == .expanded && model.size.height == IslandRow.height(of: [.events(2), .controls]))
+    settings.showsCalendar = false; wait(0.2)
+    check("switching it off removes it", model.rows == [.music, .controls] && model.smallPill == .empty)
+}
+
 // MARK: Snapshots
 /// Draws a state exactly as the app does, over a grey background so the black shape shows.
 func snapshot(_ name: String, _ model: IslandModel, _ presentation: Presentation) {
@@ -443,6 +523,30 @@ if group == "snapshots" {
     snapshot("timer-done", model, .timerDone)
     snapshot("battery-unplugged", model, .popup(.battery(.unplugged)))
     model.timer.cancel()
+
+    let madeUp = MadeUpCalendars()
+    let day = IslandModel(settings: model.settings, calendars: madeUp.controller())
+    day.battery.start()
+    day.calendars.start()
+    func load(_ events: [(String, Double, Double, String)]) {
+        madeUp.set(events); day.calendars.refresh()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+    }
+    madeUp.set([])
+    _ = day.calendars.add(name: "Work", link: "https://example.com/work.ics")
+    RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+    let zoom = "https://zoom.us/j/1234567890"
+    load([("Design review with the whole product team and guests", 8, 45, zoom), ("Lunch", 95, 30, "")])
+    snapshot("calendar-small", day, .collapsed)
+    snapshot("calendar-next", day, .expanded)
+    snapshot("calendar-popup", day, .popup(.calendar(day.calendars.agenda.startingSoon(at: Date()))))
+    day.music.status = .track(Track(app: .music, id: "1", title: "Song", artist: "Artist", isPlaying: true))
+    load([("Design review", -3, 45, zoom), ("Lunch", 95, 30, "")])
+    snapshot("calendar-now-and-next", day, .expanded)
+    day.music.status = .noAppOpen
+    load([])
+    snapshot("calendar-empty", day, .expanded)
+
     model.settings.pillWidth = 120
     model.settings.showsMusic = false
     snapshot("no-music", model, .expanded)
@@ -452,7 +556,7 @@ if group == "snapshots" {
     model.battery.stop()
     snapshot("all-off", model, .expanded)
 
-    let settingsView = NSHostingView(rootView: SettingsView(settings: testSettings(), login: LoginItem()))
+    let settingsView = NSHostingView(rootView: SettingsView(settings: testSettings(), login: LoginItem(), calendars: day.calendars))
     settingsView.frame = CGRect(x: 0, y: 0, width: 440, height: 520)
     let window = NSWindow(contentRect: settingsView.frame, styleMask: [.titled], backing: .buffered, defer: false)
     window.contentView = settingsView

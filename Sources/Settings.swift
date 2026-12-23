@@ -12,6 +12,7 @@ final class Settings: ObservableObject {
     @Published var showsMusic: Bool { didSet { save(showsMusic, "showsMusic") } }
     @Published var showsBattery: Bool { didSet { save(showsBattery, "showsBattery") } }
     @Published var showsTimer: Bool { didSet { save(showsTimer, "showsTimer") } }
+    @Published var showsCalendar: Bool { didSet { save(showsCalendar, "showsCalendar") } }
     @Published var hidesInFullScreen: Bool { didSet { save(hidesInFullScreen, "hidesInFullScreen") } }
 
     private let defaults: UserDefaults
@@ -28,6 +29,7 @@ final class Settings: ObservableObject {
         showsMusic = flag("showsMusic")
         showsBattery = flag("showsBattery")
         showsTimer = flag("showsTimer")
+        showsCalendar = flag("showsCalendar")
         hidesInFullScreen = flag("hidesInFullScreen")
     }
 

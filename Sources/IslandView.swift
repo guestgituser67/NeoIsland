@@ -21,10 +21,11 @@ struct IslandView: View {
         let target = model.size(for: model.presentation)
         Group {
             switch model.presentation {
-            case .collapsed: CollapsedView(timer: model.timer, music: model.music)
-            case .expanded: ExpandedView(model: model, settings: model.settings, battery: model.battery)
+            case .collapsed: CollapsedView(model: model)
+            case .expanded: ExpandedView(model: model)
             case .timerDone: TimerDoneView(timer: model.timer)
             case .popup(.battery(let event)): BatteryPopupView(event: event, battery: model.battery)
+            case .popup(.calendar(let events)): CalendarSoonView(events: events, calendars: model.calendars)
             }
         }
         .frame(width: target.width, height: target.height)
@@ -46,29 +47,48 @@ private struct Emerging: ViewModifier {
     }
 }
 
-/// The small pill: album art while music plays, and the countdown while a timer runs.
+/// The small pill: the most urgent thing that is going on.
 struct CollapsedView: View {
+    let model: IslandModel
     @ObservedObject var timer: CountdownTimer
     @ObservedObject var music: MusicController
+    @ObservedObject var calendars: CalendarController
+
+    init(model: IslandModel) {
+        self.model = model
+        (timer, music, calendars) = (model.timer, model.music, model.calendars)
+    }
 
     var body: some View {
+        // A countdown on the right explains itself, so while music plays the left side keeps the artwork.
+        let showsArtwork = music.playingTrack != nil && [.timer, .music].contains(model.smallPill)
         HStack {
-            if music.playingTrack != nil {
-                ArtworkView(image: music.artwork, size: 18)
-            } else if timer.isActive {
-                Image(systemName: timer.phase == .paused ? "pause.fill" : "timer").foregroundStyle(.orange)
-            }
-            Spacer()
-            if timer.isActive {
+            if showsArtwork { ArtworkView(image: music.artwork, size: 18) }
+            switch model.smallPill {
+            case .event:
+                if let event = calendars.imminent {
+                    Image(systemName: "calendar").foregroundStyle(calendars.color(of: event))
+                    Spacer()
+                    Text(CalendarText.countdown(to: event.start, now: calendars.now)).monospacedDigit()
+                }
+            case .timer:
+                if !showsArtwork {
+                    Image(systemName: timer.phase == .paused ? "pause.fill" : "timer").foregroundStyle(.orange)
+                }
+                Spacer()
                 Text(CountdownTimer.format(timer.secondsLeft)).monospacedDigit()
                     .foregroundStyle(timer.phase == .paused ? .gray : .white)
-            } else if music.playingTrack != nil {
+            case .music:
+                Spacer()
                 // Deliberately still: a moving equaliser would keep the processor busy.
                 Image(systemName: "waveform").foregroundStyle(.green)
+            case .empty:
+                Spacer()
             }
         }
+        .foregroundStyle(.white)
         .font(.system(size: 12, weight: .semibold))
-        .padding(.leading, music.playingTrack != nil ? 6 : 10) // Artwork nests into the rounded end.
+        .padding(.leading, showsArtwork ? 6 : 10) // Artwork nests into the rounded end.
         .padding(.trailing, 10)
     }
 }
@@ -76,24 +96,38 @@ struct CollapsedView: View {
 struct ExpandedView: View {
     let model: IslandModel
     @ObservedObject var settings: Settings
+    @ObservedObject var music: MusicController
     @ObservedObject var battery: BatteryMonitor
+    @ObservedObject var calendars: CalendarController
+
+    init(model: IslandModel) {
+        self.model = model
+        (settings, music, battery, calendars) = (model.settings, model.music, model.battery, model.calendars)
+    }
 
     var body: some View {
-        VStack(spacing: 12) {
-            if settings.showsMusic { MusicRow(music: model.music) }
-            if settings.showsTimer || settings.showsBattery {
-                HStack {
-                    if settings.showsTimer { TimerRow(timer: model.timer) }
-                    Spacer()
-                    if let state = battery.state { BatteryLabel(state: state).padding(.trailing, 4) }
-                }
-                .frame(height: 28)
-            }
-            if !settings.showsMusic, !settings.showsTimer, !settings.showsBattery {
-                Text("All features are turned off in Settings").font(.system(size: 12)).foregroundStyle(.gray)
+        VStack(spacing: IslandRow.spacing) {
+            ForEach(model.rows, id: \.self) { row in
+                content(of: row).frame(height: row.height)
             }
         }
         // The same margin all round, so the corners of the content follow the corner of the pill.
-        .padding(.horizontal, 16)
+        .padding(.horizontal, IslandRow.margin)
+    }
+
+    @ViewBuilder private func content(of row: IslandRow) -> some View {
+        switch row {
+        case .music: MusicRow(music: music)
+        case .events: CalendarRows(calendars: calendars)
+        case .controls:
+            HStack {
+                if settings.showsTimer { TimerRow(timer: model.timer) }
+                Spacer()
+                if let state = battery.state { BatteryLabel(state: state).padding(.trailing, 4) }
+            }
+        case .nothing:
+            Text(settings.showsCalendar ? "Add a calendar in Settings" : "All features are turned off in Settings")
+                .font(.system(size: 12)).foregroundStyle(.gray)
+        }
     }
 }

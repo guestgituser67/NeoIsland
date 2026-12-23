@@ -5,6 +5,7 @@ import SwiftUI
 struct SettingsView: View {
     @ObservedObject var settings: Settings
     @ObservedObject var login: LoginItem
+    let calendars: CalendarController
 
     var body: some View {
         Form {
@@ -26,7 +27,9 @@ struct SettingsView: View {
                 Toggle("Music", isOn: $settings.showsMusic)
                 Toggle("Battery", isOn: $settings.showsBattery)
                 Toggle("Timer", isOn: $settings.showsTimer)
+                Toggle("Calendar", isOn: $settings.showsCalendar)
             }
+            if settings.showsCalendar { CalendarSettings(calendars: calendars) }
             Section("Behavior") {
                 Toggle("Hide in full-screen apps", isOn: $settings.hidesInFullScreen)
                 Toggle("Launch at login", isOn: Binding(get: { login.isOn }, set: { login.set($0) }))
@@ -43,7 +46,8 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 440, height: 520)
+        .frame(width: 440)
+        .frame(minHeight: 360, idealHeight: 620)
     }
 
     /// Whole points only, so the number shown is the number used.
@@ -56,18 +60,22 @@ struct SettingsView: View {
 
 final class SettingsWindow {
     private let settings: Settings
+    private let calendars: CalendarController
     private let login = LoginItem()
     private var window: NSWindow?
     private var previousApp: NSRunningApplication?
 
-    init(settings: Settings) { self.settings = settings }
+    init(settings: Settings, calendars: CalendarController) {
+        self.settings = settings
+        self.calendars = calendars
+    }
 
     func show() {
         login.refresh()
         if window == nil {
-            let new = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(settings: settings, login: login)))
+            let new = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(settings: settings, login: login, calendars: calendars)))
             new.title = "NeoIsland Settings"
-            new.styleMask = [.titled, .closable]
+            new.styleMask = [.titled, .closable, .resizable]
             new.isReleasedWhenClosed = false
             new.acceptsMouseMovedEvents = true // Lets the island follow the pointer across this window.
             new.center()
