@@ -1,20 +1,15 @@
 # NeoIsland
 
-A Dynamic Island for a MacBook without a notch. A small black pill sits at the top of the built-in display. Point at it to open it.
+A Dynamic Island for a MacBook without a notch. A small black pill sits at the top of the built-in display. Point at it to open it and see your music, battery, timer, next event and more.
 
-## Build and run
+NeoIsland is an independent project. It is not affiliated with, endorsed by or sponsored by Apple. Apple, MacBook, macOS and Dynamic Island are trademarks of Apple Inc.
 
-Open Terminal and run:
+<!-- Screenshot: save a picture as docs/screenshot.png, then replace the line below with:
+![NeoIsland opened](docs/screenshot.png)
+-->
+*Screenshot coming soon.*
 
-```bash
-~/NeoIsland/build.sh
-```
-
-This compiles the app, signs it for this Mac and opens it. It needs only Apple's Command Line Tools, not Xcode. The finished app is `build/NeoIsland.app`, and you can open it from Finder like any other app.
-
-To quit, click the capsule icon in the menu bar and choose **Quit NeoIsland**. **Settings…** is in the same menu. If the menu bar is too full to show the icon, open the app again from Finder and Settings appears.
-
-## What it does
+## Features
 
 - **Music:** shows the song, artist and artwork from Music or Spotify, with previous, play/pause and next. It never opens either app.
 - **Battery:** shows the percentage when the pill is open. It pops up briefly when you plug in, unplug or drop to 20%.
@@ -24,6 +19,106 @@ To quit, click the capsule icon in the menu bar and choose **Quit NeoIsland**. *
 - **Claude Code:** shows when Claude is working, has finished, or is waiting for you.
 - **File shelf:** drag files onto the pill to keep them handy. Open the pill to drag them out again, one at a time or all together, or send them with AirDrop.
 - **Settings:** pill width, distance from the top, each feature on or off, your calendars, the dictation shortcut, hide in full screen, launch at login.
+
+## Requirements
+
+- A MacBook. It is designed for one without a notch, and the pill only appears on the built-in display.
+- macOS 14 or later. Dictation needs macOS 26 or later, with your language's speech model already on the Mac.
+- Apple's Command Line Tools with the macOS 26 SDK or later, to build it. Xcode isn't needed.
+- It has been tested only on an Apple silicon Mac running macOS 27.
+
+## Install
+
+There is no download: you build it from source on your own Mac.
+
+1. Install Apple's Command Line Tools, if you don't have them:
+
+```bash
+xcode-select --install
+```
+
+2. Get the code. The other instructions here assume it is in `~/NeoIsland`:
+
+```bash
+git clone https://github.com/guestgituser67/NeoIsland.git ~/NeoIsland
+```
+
+3. Build it:
+
+```bash
+~/NeoIsland/build.sh
+```
+
+This compiles the app, signs it for your Mac and opens it. The finished app is `build/NeoIsland.app`, and you can open it from Finder like any other app.
+
+To quit, click the capsule icon in the menu bar and choose **Quit NeoIsland**. **Settings…** is in the same menu. If the menu bar is too full to show the icon, open the app again from Finder and Settings appears.
+
+To update, run `git -C ~/NeoIsland pull` and then `build.sh` again.
+
+### Optional: a signing certificate of your own
+
+You don't need this. Without a certificate the app works, but macOS treats every rebuild as a new app and you have to give it its permissions again.
+
+To avoid that, make a certificate on your own Mac. No certificate comes with this project, and you don't need an Apple developer account.
+
+1. Open Keychain Access:
+
+```bash
+open -b com.apple.keychainaccess
+```
+
+2. In the menu bar choose **Keychain Access > Certificate Assistant > Create a Certificate…**
+3. Name it exactly **NeoIsland Local Signing**, set **Identity Type** to **Self-Signed Root** and **Certificate Type** to **Code Signing**, then press **Create**. A certificate made this way lasts a year unless you choose to override the defaults.
+4. Run `build.sh` again. If macOS asks whether `codesign` may use the key, choose **Always Allow**.
+
+Keep it to yourself: an app signed with it could pass as NeoIsland and use its permissions. To remove it:
+
+```bash
+security delete-identity -c "NeoIsland Local Signing" ~/Library/Keychains/login.keychain-db
+```
+
+## Permissions
+
+NeoIsland asks only when a feature needs something, and every one of these is optional.
+
+| Permission | Why |
+| --- | --- |
+| Automation (Music, Spotify) | To show the current song and to play, pause and skip |
+| Microphone | To hear you while you dictate. Nothing is recorded or saved |
+| Accessibility | To press Command-V, which puts dictated words where your cursor is |
+| Keychain | To keep your private calendar links |
+
+It uses the internet only to download Spotify's album artwork and the calendars you add. The Claude Code feature also needs hooks added to Claude Code's settings by hand; see [Claude Code status](#claude-code-status).
+
+## Uninstall
+
+1. In NeoIsland's Settings, turn off **Launch at login**, then quit the app.
+2. If you added the Claude Code hooks, remove them:
+
+```bash
+~/NeoIsland/remove-claude-hooks.sh
+```
+
+3. Delete its settings, saved files list, calendar links and permissions. A command that finds nothing to delete just says so.
+
+```bash
+defaults delete local.neoisland.NeoIsland
+```
+
+```bash
+security delete-generic-password -s local.neoisland.NeoIsland.calendars
+```
+
+```bash
+tccutil reset All local.neoisland.NeoIsland
+```
+
+```bash
+rm -rf ~/Library/Application\ Support/NeoIsland
+```
+
+4. If you made a signing certificate, remove it with the command above.
+5. Delete the `~/NeoIsland` folder.
 
 ## Connecting music (once per app)
 
@@ -87,20 +182,6 @@ Pressing AirDrop makes NeoIsland the active app for a moment, because macOS need
 
 The small pill shows the most urgent one, in this order: a timer or event in its last two minutes, Claude waiting for you, an event in the next ten minutes or a running timer (whichever ends first), Claude working or finished, a paused timer, music, files on the shelf. Open the pill to see the rest. While you dictate, the pill shows only that, so you always know the microphone is on.
 
-## Keeping permissions after a rebuild
-
-macOS recognises an app by its signature. By default this app is signed without a certificate, so every rebuild looks like a new app, and permissions such as Microphone and Accessibility have to be given again. If Accessibility looks switched on but doesn't work, remove NeoIsland from that list with the − button and allow it again.
-
-`build.sh` avoids this by signing with a certificate named **NeoIsland Local Signing** if your login Keychain has one. It was made on this Mac, is valid until December 2036, and is used for nothing else. If macOS asks whether `codesign` may use it, choose **Always Allow**. Don't export or share it: an app signed with it could pass as NeoIsland and use its permissions.
-
-macOS may still ask about saved calendar links after a rebuild, because the Keychain checks more than the signature.
-
-To remove the certificate and go back to signing without one:
-
-```bash
-security delete-identity -c "NeoIsland Local Signing" ~/Library/Keychains/login.keychain-db
-```
-
 ## Good to know
 
 - **Sleep:** time asleep counts towards a timer, but a sleeping Mac can't ring. If the timer ends while it sleeps, it rings on waking.
@@ -110,6 +191,14 @@ security delete-identity -c "NeoIsland Local Signing" ~/Library/Keychains/login.
 - **Moving the app:** if you use Launch at login, turn it off before moving the folder, then on again afterwards.
 - **Menu bar:** the pill covers the middle of the menu bar. If an app's menus reach that far, make the pill narrower or move it down in Settings.
 - **Internet:** used only to download Spotify's album artwork and the calendars you add.
+
+# Developer notes
+
+## Keeping permissions after a rebuild
+
+macOS recognises an app by its signature. `build.sh` signs with a certificate named **NeoIsland Local Signing** if your login Keychain has one (see [Install](#optional-a-signing-certificate-of-your-own)), and otherwise without a certificate, so that every rebuild looks like a new app. If Accessibility looks switched on but doesn't work, remove NeoIsland from that list with the − button and allow it again.
+
+macOS may still ask about saved calendar links after a rebuild, because the Keychain checks more than the signature.
 
 ## Tests
 
