@@ -15,6 +15,7 @@ final class IslandModel: ObservableObject {
 
     let battery = BatteryMonitor()
     let timer = CountdownTimer()
+    let music = MusicController()
 
     static let expandedWidth: CGFloat = 400
 
@@ -25,7 +26,7 @@ final class IslandModel: ObservableObject {
     func size(for presentation: Presentation) -> PillSize {
         switch presentation {
         case .collapsed: return Self.collapsedSize(width: 180)
-        case .expanded: return PillSize(width: Self.expandedWidth, height: 64, radius: 30)
+        case .expanded: return PillSize(width: Self.expandedWidth, height: 116, radius: 30)
         case .battery: return PillSize(width: 260, height: 40, radius: 20)
         case .timerDone: return PillSize(width: 300, height: 52, radius: 26)
         }

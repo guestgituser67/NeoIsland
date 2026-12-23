@@ -67,11 +67,13 @@ final class IslandController {
             self?.layoutChanged()
             self?.model.battery.refresh()
             self?.model.timer.tick()
+            self?.model.music.refresh(after: 1)
         }
         layoutChanged()
 
         model.battery.onEvent = { [weak self] in self?.showBatteryPopup($0) }
         model.battery.start()
+        model.music.start()
         model.timer.onChange = { [weak self] in self?.timerChanged() }
     }
 
@@ -203,6 +205,7 @@ final class IslandController {
     private func setHovering(_ hovering: Bool) {
         guard hovering != isHovering else { return }
         isHovering = hovering
+        if hovering { model.music.refresh() } // In case a change notification was missed.
         render(animated: true)
     }
 

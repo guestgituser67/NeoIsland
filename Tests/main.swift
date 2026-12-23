@@ -9,9 +9,13 @@ func check(_ name: String, _ ok: Bool) {
 
 _ = NSApplication.shared
 
+/// test.sh runs these groups side by side:  tests <group> <snapshot folder>
+let group = CommandLine.arguments[1]
+let snapshotFolder = CommandLine.arguments[2]
+
 // MARK: Shape
 let display = CGRect(x: 0, y: 0, width: 1637, height: 1024)
-do {
+if group == "logic" {
     let g = PillGeometry(screen: display, topInset: 2)
     let small = IslandModel.collapsedSize(width: 180)
     let big = PillSize(width: 400, height: 120, radius: 30)
@@ -24,7 +28,7 @@ do {
 }
 
 // MARK: Full screen
-do {
+if group == "logic" {
     typealias W = FullScreenDetector.Window
     func full(_ w: [W], slack: CGFloat = 0) -> Bool { FullScreenDetector.isFullScreen(display: display, topSlack: slack, windows: w) }
     let r = { (x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat) in CGRect(x: x, y: y, width: w, height: h) }
@@ -42,7 +46,7 @@ do {
 }
 
 // MARK: Battery
-do {
+if group == "logic" {
     func run(_ readings: [(Int, Bool)]) -> [BatteryEvent?] {
         var d = BatteryEventDetector()
         return readings.map { d.event(for: BatteryState(percent: $0.0, isPluggedIn: $0.1, isCharging: $0.1)) }
@@ -58,7 +62,7 @@ do {
 }
 
 // MARK: Timer
-do {
+if group == "timer" {
     var clock: TimeInterval = 1000
     let t = CountdownTimer(now: { clock })
     t.start(minutes: 5)
@@ -90,6 +94,40 @@ do {
     check("real countdown ends on time (\(String(format: "%.2f", took)) s for 2 s)", real.phase == .finished && abs(took - 2) < 0.15)
 }
 
+// MARK: Music
+if group == "music" {
+    let u = "\u{1F}"
+    let song = MusicScripts.parseState("playing\(u)ABC\(u)Café, \"Live\"\(u)Zoë & Co\n", app: .music)
+    check("reads a song", song == Track(app: .music, id: "ABC", title: "Café, \"Live\"", artist: "Zoë & Co", isPlaying: true, artworkURL: nil))
+    let spotify = MusicScripts.parseState("paused\(u)spotify:track:1\(u)T\(u)A\(u)https://i.scdn.co/image/x\n", app: .spotify)
+    check("reads a Spotify song", spotify?.isPlaying == false && spotify?.artworkURL?.host == "i.scdn.co")
+    check("ignores artwork that isn't https", MusicScripts.parseState("paused\(u)1\(u)T\(u)A\(u)file:///etc/passwd", app: .spotify)?.artworkURL == nil)
+    check("stopped means no song", MusicScripts.parseState("\n", app: .music) == nil)
+    check("reads picture data", MusicScripts.parseData("«data tdta00FFa1»\n") == Data([0, 255, 161]))
+    check("rejects broken picture data", MusicScripts.parseData("«data tdta0»") == nil && MusicScripts.parseData("missing value") == nil)
+
+    let playing = MusicStatus.track(song!), paused = MusicStatus.track(spotify!)
+    check("playing beats paused", MusicController.choose([paused, playing], current: paused) == playing)
+    check("a paused song beats a permission question", MusicController.choose([.needsPermission(.music), paused], current: .noAppOpen) == paused)
+    check("denied is shown over nothing", MusicController.choose([.denied(.music), .noAppOpen], current: .noAppOpen) == .denied(.music))
+
+    check("runs a script", ScriptRunner.run("return \"é\"") == .success("é\n"))
+    check("recognises a refusal", ScriptRunner.run("error \"no\" number -1743") == .failure(.notPermitted))
+    let began = Date()
+    _ = ScriptRunner.run("delay 10", timeout: 0.5)
+    check("gives up on a stuck script", Date().timeIntervalSince(began) < 2)
+
+    // The promise that matters most: scripts for a closed app must not open it.
+    for app in MusicApp.allCases where NSRunningApplication.runningApplications(withBundleIdentifier: app.rawValue).isEmpty {
+        guard NSWorkspace.shared.urlForApplication(withBundleIdentifier: app.rawValue) != nil else {
+            print("SKIP \(app.name) isn't installed"); continue
+        }
+        for script in [MusicScripts.state(app), MusicScripts.command(.playPause, app), MusicScripts.musicArtwork] { _ = ScriptRunner.run(script) }
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
+        check("\(app.name) stays closed", NSRunningApplication.runningApplications(withBundleIdentifier: app.rawValue).isEmpty)
+    }
+}
+
 // MARK: Clicking
 /// Sends real mouse events to the real, never-focused panel, placed off screen.
 final class ClickRig {
@@ -119,10 +157,10 @@ final class ClickRig {
         while let e = NSApp.nextEvent(matching: .any, until: end, inMode: .default, dequeue: true) { NSApp.sendEvent(e) }
     }
 }
-do {
+if group == "clicks" {
     let model = IslandModel()
     let rig = ClickRig(model)
-    let row = model.size(for: .expanded).height - 32
+    let row = model.size(for: .expanded).height - 30
     rig.click(.expanded, x: 38, y: row)
     check("clicking 5m starts it", model.timer.phase == .running && model.timer.minutes == 5)
     rig.click(.expanded, x: 125, y: row)
@@ -147,20 +185,33 @@ func snapshot(_ name: String, _ model: IslandModel, _ presentation: Presentation
     RunLoop.main.run(until: Date().addingTimeInterval(0.15))
     guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return check("snapshot \(name)", false) }
     view.cacheDisplay(in: view.bounds, to: rep)
-    let url = URL(fileURLWithPath: CommandLine.arguments[1]).appendingPathComponent(name + ".png")
+    let url = URL(fileURLWithPath: snapshotFolder).appendingPathComponent(name + ".png")
     check("snapshot \(name)", (try? rep.representation(using: .png, properties: [:])?.write(to: url)) != nil)
 }
-if CommandLine.arguments.count > 1 {
+if group == "snapshots" {
     let model = IslandModel()
     model.battery.start()
     snapshot("collapsed", model, .collapsed)
     snapshot("expanded", model, .expanded)
+    func art(_ color: NSColor) -> NSImage {
+        NSImage(size: CGSize(width: 66, height: 66), flipped: false) { color.setFill(); $0.fill(); return true }
+    }
+    model.music.artwork = art(.systemPink)
+    model.music.status = .track(Track(app: .music, id: "1", title: "A Song With Quite a Long Title That Will Not Fit", artist: "Some Artist", isPlaying: true))
+    snapshot("collapsed-music", model, .collapsed)
+    snapshot("expanded-music", model, .expanded)
     model.timer.start(minutes: 25)
+    snapshot("collapsed-music-timer", model, .collapsed)
+    model.music.artwork = nil
+    model.music.status = .needsPermission(.music)
+    snapshot("expanded-connect", model, .expanded)
+    model.music.status = .denied(.spotify)
+    snapshot("expanded-denied", model, .expanded)
+    model.music.status = .noAppOpen
     snapshot("collapsed-timer", model, .collapsed)
     snapshot("expanded-timer", model, .expanded)
     snapshot("timer-done", model, .timerDone)
     snapshot("battery-unplugged", model, .battery(.unplugged))
 }
 
-print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)
