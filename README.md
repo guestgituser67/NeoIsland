@@ -71,7 +71,7 @@ To set it up, the `hooks` in `Resources/claude-settings-hooks.json` have to be a
 - **Never in the way:** the hooks run in the background and print nothing. While NeoIsland is closed they still leave their one-word notes, so the pill is right when you open it again. Switch Claude Code off in Settings and they do nothing at all; do that before you delete the app.
 - **Known limit:** Claude Code doesn't announce that you approved something. If you allow a long command, the pill says "Your turn" until that command ends.
 
-"Finished" goes away after five minutes, or when you send the next message.
+"Finished" goes away after 90 seconds, or when you send the next message.
 
 ## File shelf
 

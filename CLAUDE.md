@@ -1,0 +1,1 @@
+For small changes, don't write or run tests, take snapshots or do extra reviews unless I ask. Just build with build.sh, make sure the app opens, and commit. If a change is risky, such as permissions, typing into other apps, deleting files or Claude Code settings, tell me and ask whether I want tests.

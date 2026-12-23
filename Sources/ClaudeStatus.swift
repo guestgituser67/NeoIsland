@@ -10,7 +10,8 @@ enum ClaudeState: String, CaseIterable {
         switch self {
         case .waiting: return 12 * 3600
         case .working: return 20 * 60
-        case .failed, .finished: return 5 * 60
+        case .failed: return 5 * 60
+        case .finished: return 90
         }
     }
 }
