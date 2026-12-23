@@ -21,9 +21,10 @@ final class IslandController {
     private var geometry = PillGeometry(screen: .zero, topInset: 2)
 
     private var isHovering = false
-    private var batteryPopup: BatteryEvent?
+    private var popups = PopupQueue()
+    /// The pop-up that `popupDismissal` will close.
+    private var timedPopup: Popup?
     private var popupDismissal: DispatchWorkItem?
-    private var missedLowBattery = false
     /// Set after dismissing the alarm, so the pill closes even though the mouse is on it.
     private var ignoreHoverUntilMouseLeaves = false
     /// Where the pointer was resting when a pop-up grew underneath it. That isn't a hover until it moves.
@@ -81,7 +82,7 @@ final class IslandController {
             self?.isAsleep = true
         }
         ws.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in self?.didWake() }
-        model.battery.onEvent = { [weak self] in self?.showBatteryPopup($0) }
+        model.battery.onEvent = { [weak self] in self?.show(.battery($0)) }
         model.timer.onChange = { [weak self] in self?.timerChanged() }
 
         applySettings()
@@ -104,6 +105,7 @@ final class IslandController {
         settings.showsMusic ? model.music.start() : model.music.stop()
         settings.showsBattery ? model.battery.start() : model.battery.stop()
         if !settings.showsTimer { model.timer.cancel() }
+        if let popup = popups.current, !isStillTrue(popup) { popups.finishCurrent() }
 
         var behavior: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
         if !settings.hidesInFullScreen { behavior.insert(.fullScreenAuxiliary) }
@@ -172,10 +174,9 @@ final class IslandController {
         if show {
             panel.orderFrontRegardless()
             sensor.orderFrontRegardless()
-            if missedLowBattery, let battery = model.battery.state, battery.isLow { showBatteryPopup(.low) }
-            missedLowBattery = false
+            render(animated: true)
         } else {
-            batteryPopup = nil
+            popups.finishCurrent()
             setHovering(false)
             render(animated: false)
             panel.orderOut(nil)
@@ -264,7 +265,7 @@ final class IslandController {
         guard hovering != isHovering else { return }
         isHovering = hovering
         if hovering {
-            batteryPopup = nil // The open pill shows the level.
+            popups.clear()
             model.music.pillOpened()
         }
         render(animated: true)
@@ -272,21 +273,38 @@ final class IslandController {
 
     // MARK: State
 
-    private func showBatteryPopup(_ event: BatteryEvent) {
-        if !isShown, event == .low { missedLowBattery = true } // Show it on leaving full screen.
-        // Already open: the level is on show, or the alarm matters more.
-        guard isShown, !isHovering, model.timer.phase != .finished else { return }
-        popupDismissal?.cancel()
-        batteryPopup = event
-        restingPointer = pointer()
+    /// Pop-ups wait or are dropped while the pill is hidden, already open or ringing.
+    private var canShowPopup: Bool { isShown && !isHovering && model.timer.phase != .finished }
+
+    private func show(_ popup: Popup) {
+        if popup == popups.current { timedPopup = nil } // Start its time again.
+        popups.add(popup, isFree: canShowPopup)
         render(animated: true)
+    }
+
+    private func isStillTrue(_ popup: Popup) -> Bool {
+        switch popup {
+        case .battery(.low): return model.battery.state?.isLow == true
+        case .battery: return model.battery.state != nil
+        }
+    }
+
+    /// Brings on a pop-up that was waiting, and gives each one its few seconds.
+    private func updatePopup() {
+        if canShowPopup { popups.showNext(ifStillTrue: isStillTrue) }
+        guard popups.current != timedPopup else { return }
+        timedPopup = popups.current
+        popupDismissal?.cancel()
+        popupDismissal = nil
+        restingPointer = nil
+        guard let popup = popups.current else { return }
+        restingPointer = pointer()
         let work = DispatchWorkItem { [weak self] in
-            self?.batteryPopup = nil
-            self?.restingPointer = nil
+            self?.popups.finishCurrent()
             self?.render(animated: true)
         }
         popupDismissal = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + popup.seconds, execute: work)
     }
 
     private func timerChanged() {
@@ -305,11 +323,12 @@ final class IslandController {
     private var currentPresentation: Presentation {
         if model.timer.phase == .finished { return .timerDone } // Stays until dismissed.
         if isHovering { return .expanded }
-        if let batteryPopup { return .battery(batteryPopup) }
+        if let popup = popups.current { return .popup(popup) }
         return .collapsed
     }
 
     private func render(animated: Bool) {
+        updatePopup()
         let next = currentPresentation
         let size = model.size(for: next)
         guard next != model.presentation || size != model.size else { return }

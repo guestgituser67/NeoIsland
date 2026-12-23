@@ -3,7 +3,7 @@ import SwiftUI
 enum Presentation: Equatable {
     case collapsed
     case expanded
-    case battery(BatteryEvent)
+    case popup(Popup)
     case timerDone
 }
 
@@ -44,7 +44,7 @@ final class IslandModel: ObservableObject {
         switch presentation {
         case .collapsed: return Self.collapsedSize(width: settings.pillWidth)
         case .expanded: return PillSize(width: Self.expandedWidth, height: expandedHeight, radius: min(30, expandedHeight / 2))
-        case .battery: return PillSize(width: 260, height: 40, radius: 20)
+        case .popup(.battery): return PillSize(width: 260, height: 40, radius: 20)
         case .timerDone: return PillSize(width: 300, height: 52, radius: 26)
         }
     }

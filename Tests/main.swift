@@ -74,6 +74,23 @@ if group == "logic" {
     print("INFO battery now:", BatteryMonitor.read().map { "\($0)" } ?? "none")
 }
 
+// MARK: Pop-ups
+if group == "logic" {
+    var q = PopupQueue()
+    q.add(.battery(.low), isFree: true)
+    q.add(.battery(.unplugged), isFree: true)
+    check("a lesser pop-up doesn't cover an urgent one", q.current == .battery(.low))
+    q.finishCurrent(); q.showNext { _ in true }
+    check("and isn't kept for later", q.current == nil)
+    q.add(.battery(.low), isFree: false)
+    check("an urgent one waits while the pill is busy", q.current == nil)
+    var stale = q
+    q.showNext { _ in true }
+    check("then shows", q.current == .battery(.low))
+    stale.showNext { _ in false }
+    check("unless it's no longer true", stale.current == nil)
+}
+
 // MARK: Settings
 if group == "logic" {
     let s = testSettings()
@@ -246,7 +263,7 @@ if group == "island" {
     check("starts small", model.presentation == .collapsed)
 
     island.model.battery.onEvent?(.unplugged)
-    check("battery pop-up opens", model.presentation == .battery(.unplugged) && model.size.width == 260)
+    check("battery pop-up opens", model.presentation == .popup(.battery(.unplugged)) && model.size.width == 260)
     wait(3.3)
     check("battery pop-up closes by itself", model.presentation == .collapsed && model.size.width == 180)
 
@@ -315,7 +332,7 @@ if group == "hover" {
     point = CGPoint(x: 0, y: 36)
     a.model.battery.onEvent?(.unplugged)
     wait(1.6)
-    check("a pop-up isn't hovered by a pointer that was already there", a.model.presentation == .battery(.unplugged))
+    check("a pop-up isn't hovered by a pointer that was already there", a.model.presentation == .popup(.battery(.unplugged)))
     point.x += 5; a.mouseChanged()
     check("moving onto a pop-up does open it", a.model.presentation == .expanded)
     point.y = 500; a.mouseChanged(); wait(0.3)
@@ -358,7 +375,7 @@ if group == "hover" {
     check("no pop-up while hidden", a.model.presentation == .collapsed)
     windows = []
     NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
-    check("the low battery warning is shown afterwards", a.model.presentation == .battery(.low))
+    check("the low battery warning is shown afterwards", a.model.presentation == .popup(.battery(.low)))
     check("never activated", !NSApp.isActive)
 }
 
@@ -401,7 +418,7 @@ if group == "snapshots" {
     snapshot("collapsed-timer", model, .collapsed)
     snapshot("expanded-timer", model, .expanded)
     snapshot("timer-done", model, .timerDone)
-    snapshot("battery-unplugged", model, .battery(.unplugged))
+    snapshot("battery-unplugged", model, .popup(.battery(.unplugged)))
     model.timer.cancel()
     model.settings.pillWidth = 120
     model.settings.showsMusic = false

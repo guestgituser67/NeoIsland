@@ -24,7 +24,7 @@ struct IslandView: View {
             case .collapsed: CollapsedView(timer: model.timer, music: model.music)
             case .expanded: ExpandedView(model: model, settings: model.settings, battery: model.battery)
             case .timerDone: TimerDoneView(timer: model.timer)
-            case .battery(let event): BatteryPopupView(event: event, battery: model.battery)
+            case .popup(.battery(let event)): BatteryPopupView(event: event, battery: model.battery)
             }
         }
         .frame(width: target.width, height: target.height)
