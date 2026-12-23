@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// Owns the island's windows and decides when it is open, closed or hidden.
@@ -9,7 +10,8 @@ import SwiftUI
 ///  - `sensor` is invisible and exactly covers the small pill. It wakes us when the mouse
 ///    arrives, so nothing has to watch the mouse the rest of the time.
 final class IslandController {
-    let model = IslandModel()
+    let model: IslandModel
+    private let settings: Settings
 
     private let panel = IslandPanel()
     private let sensor = IslandPanel()
@@ -29,7 +31,16 @@ final class IslandController {
     private static let maxContentHeight: CGFloat = 220
     private static let overshootMargin: CGFloat = 40
 
+    private var laterChecks: [DispatchWorkItem] = []
+    private var spaceChangePending = false
+    private var settingsWatcher: AnyCancellable?
+
     // MARK: Setup
+
+    init(settings: Settings) {
+        self.settings = settings
+        model = IslandModel(settings: settings)
+    }
 
     func start() {
         let tracking = MouseTrackingView()
@@ -48,10 +59,6 @@ final class IslandController {
         // Setting this explicitly makes a see-through window receive the mouse.
         sensor.ignoresMouseEvents = false
 
-        for window in [panel, sensor] {
-            window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
-        }
-
         let nc = NotificationCenter.default
         nc.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             self?.layoutChanged()
@@ -69,12 +76,25 @@ final class IslandController {
             self?.model.timer.tick()
             self?.model.music.refresh(after: 1)
         }
-        layoutChanged()
-
         model.battery.onEvent = { [weak self] in self?.showBatteryPopup($0) }
-        model.battery.start()
-        model.music.start()
         model.timer.onChange = { [weak self] in self?.timerChanged() }
+
+        applySettings()
+        // objectWillChange arrives just before the change, so act on the next turn of the run loop.
+        settingsWatcher = settings.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] in self?.applySettings() }
+    }
+
+    private func applySettings() {
+        settings.showsMusic ? model.music.start() : model.music.stop()
+        settings.showsBattery ? model.battery.start() : model.battery.stop()
+        if !settings.showsTimer { model.timer.cancel() }
+
+        var behavior: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        if !settings.hidesInFullScreen { behavior.insert(.fullScreenAuxiliary) }
+        for window in [panel, sensor] where window.collectionBehavior != behavior { window.collectionBehavior = behavior }
+
+        model.topInset = settings.topInset
+        layoutChanged(spaceChanged: false)
     }
 
     // MARK: Position and visibility
@@ -90,7 +110,7 @@ final class IslandController {
         screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
     }
 
-    private func layoutChanged() {
+    private func layoutChanged(spaceChanged: Bool = true) {
         if let screen = builtInScreen {
             geometry = PillGeometry(screen: screen.frame, topInset: model.topInset)
             let width = IslandModel.expandedWidth + Self.overshootMargin * 2
@@ -99,17 +119,24 @@ final class IslandController {
                                   width: width, height: height), display: true)
             sensor.setFrame(geometry.rect(collapsedSize), display: true)
         }
-        recheckFullScreen(spaceChanged: true)
+        recheckFullScreen(spaceChanged: spaceChanged)
         render(animated: false)
     }
 
     /// Full-screen transitions take a moment, so look again once they have settled.
     private func recheckFullScreen(spaceChanged: Bool) {
         updateVisibility(spaceChanged: spaceChanged)
-        for delay in [0.3, 1.0] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                self?.updateVisibility(spaceChanged: spaceChanged)
+        spaceChangePending = spaceChangePending || spaceChanged
+        laterChecks.forEach { $0.cancel() }
+        laterChecks = [0.3, 1.0].map { delay in
+            let isLast = delay == 1.0
+            let work = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.updateVisibility(spaceChanged: self.spaceChangePending)
+                if isLast { self.spaceChangePending = false }
             }
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+            return work
         }
     }
 
@@ -119,7 +146,7 @@ final class IslandController {
             // When the menu bar slides down over a full-screen app, its windows move down too and
             // look like a maximised window. So once hidden, allow for that until the Space changes.
             let topSlack = isShown || spaceChanged ? screen.safeAreaInsets.top : 40
-            show = !isFullScreen(on: screen, topSlack: topSlack)
+            show = !settings.hidesInFullScreen || !isFullScreen(on: screen, topSlack: topSlack)
         } else {
             show = false // Lid closed with an external display: there is no built-in screen to sit on.
         }
@@ -135,6 +162,7 @@ final class IslandController {
             panel.orderOut(nil)
             sensor.orderOut(nil)
         }
+        updateMouseHandling(NSEvent.mouseLocation)
     }
 
     private func isFullScreen(on screen: NSScreen, topSlack: CGFloat) -> Bool {
@@ -181,7 +209,7 @@ final class IslandController {
     /// Only the visible shape accepts clicks. While the mouse is close we follow it to keep
     /// that exact; once it leaves, the sensor window takes over and we stop listening.
     private func updateMouseHandling(_ p: CGPoint) {
-        let nearby = model.presentation != .collapsed || isHovering || geometry.rect(collapsedSize).contains(p)
+        let nearby = isShown && (model.presentation != .collapsed || isHovering || geometry.rect(collapsedSize).contains(p))
         panel.ignoresMouseEvents = !geometry.contains(p, model.size)
         sensor.ignoresMouseEvents = nearby
 
@@ -205,7 +233,10 @@ final class IslandController {
     private func setHovering(_ hovering: Bool) {
         guard hovering != isHovering else { return }
         isHovering = hovering
-        if hovering { model.music.refresh() } // In case a change notification was missed.
+        if hovering {
+            batteryPopup = nil // The open pill shows the level.
+            model.music.refresh() // In case a change notification was missed.
+        }
         render(animated: true)
     }
 

@@ -22,7 +22,7 @@ struct IslandView: View {
         Group {
             switch model.presentation {
             case .collapsed: CollapsedView(timer: model.timer, music: model.music)
-            case .expanded: ExpandedView(model: model, battery: model.battery)
+            case .expanded: ExpandedView(model: model, settings: model.settings, battery: model.battery)
             case .timerDone: TimerDoneView(timer: model.timer)
             case .battery(let event): BatteryPopupView(event: event, battery: model.battery)
             }
@@ -59,16 +59,23 @@ struct CollapsedView: View {
 }
 
 struct ExpandedView: View {
-    @ObservedObject var model: IslandModel
+    let model: IslandModel
+    @ObservedObject var settings: Settings
     @ObservedObject var battery: BatteryMonitor
 
     var body: some View {
         VStack(spacing: 12) {
-            MusicRow(music: model.music)
-            HStack {
-                TimerRow(timer: model.timer)
-                Spacer()
-                if let state = battery.state { BatteryLabel(state: state) }
+            if settings.showsMusic { MusicRow(music: model.music) }
+            if settings.showsTimer || settings.showsBattery {
+                HStack {
+                    if settings.showsTimer { TimerRow(timer: model.timer) }
+                    Spacer()
+                    if let state = battery.state { BatteryLabel(state: state) }
+                }
+                .frame(height: 28)
+            }
+            if !settings.showsMusic, !settings.showsTimer, !settings.showsBattery {
+                Text("All features are turned off in Settings").font(.system(size: 12)).foregroundStyle(.gray)
             }
         }
         .padding(.horizontal, 20)

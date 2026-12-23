@@ -9,6 +9,19 @@ func check(_ name: String, _ ok: Bool) {
 
 _ = NSApplication.shared
 
+/// Settings kept in memory, so testing never touches the real app's or leaves files behind.
+final class MemoryDefaults: UserDefaults {
+    private var values: [String: Any] = [:]
+    override func object(forKey key: String) -> Any? { values[key] }
+    override func set(_ value: Any?, forKey key: String) { values[key] = value }
+    override func set(_ value: Double, forKey key: String) { values[key] = value }
+    override func set(_ value: Bool, forKey key: String) { values[key] = value }
+    override func double(forKey key: String) -> Double { values[key] as? Double ?? 0 }
+    override func bool(forKey key: String) -> Bool { values[key] as? Bool ?? false }
+}
+let testDefaults = MemoryDefaults()
+func testSettings() -> Settings { Settings(defaults: testDefaults) }
+
 /// test.sh runs these groups side by side:  tests <group> <snapshot folder>
 let group = CommandLine.arguments[1]
 let snapshotFolder = CommandLine.arguments[2]
@@ -59,6 +72,24 @@ if group == "logic" {
     check("warns again after recharging", run([(21, false), (20, false), (20, true), (60, true), (60, false), (20, false)])
         == [nil, .low, .pluggedIn, nil, .unplugged, .low])
     print("INFO battery now:", BatteryMonitor.read().map { "\($0)" } ?? "none")
+}
+
+// MARK: Settings
+if group == "logic" {
+    let s = testSettings()
+    check("defaults", s.pillWidth == 180 && s.topInset == 2 && s.showsMusic && s.showsBattery && s.showsTimer && s.hidesInFullScreen)
+    s.pillWidth = 240; s.showsMusic = false; s.hidesInFullScreen = false
+    let again = testSettings()
+    check("choices are saved", again.pillWidth == 240 && !again.showsMusic && !again.hidesInFullScreen && again.showsTimer)
+    testDefaults.set(9000.0, forKey: "pillWidth")
+    check("silly saved values are limited", testSettings().pillWidth == 300)
+    let g = PillGeometry(screen: display, topInset: 0)
+    for music in [true, false] { for timer in [true, false] { for battery in [true, false] {
+        s.showsMusic = music; s.showsTimer = timer; s.showsBattery = battery; s.pillWidth = 300
+        let m = IslandModel(settings: s)
+        check("open pill covers small pill (music \(music), timer \(timer), battery \(battery))",
+              g.rect(m.size(for: .expanded)).contains(g.rect(m.size(for: .collapsed))))
+    } } }
 }
 
 // MARK: Timer
@@ -158,7 +189,7 @@ final class ClickRig {
     }
 }
 if group == "clicks" {
-    let model = IslandModel()
+    let model = IslandModel(settings: testSettings())
     let rig = ClickRig(model)
     let row = model.size(for: .expanded).height - 30
     rig.click(.expanded, x: 38, y: row)
@@ -189,7 +220,7 @@ func snapshot(_ name: String, _ model: IslandModel, _ presentation: Presentation
     check("snapshot \(name)", (try? rep.representation(using: .png, properties: [:])?.write(to: url)) != nil)
 }
 if group == "snapshots" {
-    let model = IslandModel()
+    let model = IslandModel(settings: testSettings())
     model.battery.start()
     snapshot("collapsed", model, .collapsed)
     snapshot("expanded", model, .expanded)
@@ -212,6 +243,24 @@ if group == "snapshots" {
     snapshot("expanded-timer", model, .expanded)
     snapshot("timer-done", model, .timerDone)
     snapshot("battery-unplugged", model, .battery(.unplugged))
+    model.timer.cancel()
+    model.settings.pillWidth = 120
+    model.settings.showsMusic = false
+    snapshot("no-music", model, .expanded)
+    model.settings.showsTimer = false
+    snapshot("battery-only", model, .expanded)
+    model.settings.showsBattery = false
+    model.battery.stop()
+    snapshot("all-off", model, .expanded)
+
+    let settingsView = NSHostingView(rootView: SettingsView(settings: testSettings(), login: LoginItem()))
+    settingsView.frame = CGRect(x: 0, y: 0, width: 440, height: 520)
+    let window = NSWindow(contentRect: settingsView.frame, styleMask: [.titled], backing: .buffered, defer: false)
+    window.contentView = settingsView
+    RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+    let rep = settingsView.bitmapImageRepForCachingDisplay(in: settingsView.bounds)!
+    settingsView.cacheDisplay(in: settingsView.bounds, to: rep)
+    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: snapshotFolder + "/settings.png"))
 }
 
 exit(failures == 0 ? 0 : 1)
