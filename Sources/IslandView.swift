@@ -24,6 +24,8 @@ struct IslandView: View {
             case .collapsed: CollapsedView(model: model)
             case .expanded: ExpandedView(model: model)
             case .timerDone: TimerDoneView(timer: model.timer)
+            case .dictating: DictationView(dictation: model.dictation, session: model.dictation.session).padding(.horizontal, 16)
+            case .dictationMessage(let message): DictationMessageView(session: model.dictation.session, message: message)
             case .popup(.battery(let event)): BatteryPopupView(event: event, battery: model.battery)
             case .popup(.calendar(let events)): CalendarSoonView(events: events, calendars: model.calendars)
             }
@@ -120,9 +122,10 @@ struct ExpandedView: View {
         case .music: MusicRow(music: music)
         case .events: CalendarRows(calendars: calendars)
         case .controls:
-            HStack {
+            HStack(spacing: 6) {
                 if settings.showsTimer { TimerRow(timer: model.timer) }
-                Spacer()
+                Spacer(minLength: 0)
+                if settings.showsDictation { MicButton(dictation: model.dictation) }
                 if let state = battery.state { BatteryLabel(state: state).padding(.trailing, 4) }
             }
         case .nothing:

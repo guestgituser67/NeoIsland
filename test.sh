@@ -18,7 +18,13 @@ main_tests=$!
 CALENDAR=(Sources/{ICalendar,MeetingLink,Recurrence}.swift Sources/Calendar{Agenda,Controller,Feed,Fetcher,Links,Opener,Time,TimeZones}.swift)
 compile -O build/calendar-tests $CALENDAR Tests/calendar/main.swift 2> /dev/null
 { build/calendar-tests; echo "exit $?" } > build/test-calendar.log 2>&1 &
+DICTATION=(Sources/{Clipboard,Microphone,Shortcut,SpeechRecognizer,TextInserter,Transcript}.swift Sources/Dictation*.swift Sources/{Settings,TimerViews,CountdownTimer}.swift)
+compile -Onone build/dictation-tests $DICTATION Tests/dictation/main.swift
 wait $main_tests
+# Speech for the real recogniser, made by the Mac itself. The microphone is never used.
+[[ -f build/speech.wav ]] || /usr/bin/say -v Samantha -o build/speech.wav --data-format=LEI16@48000 \
+    "Hello there. This is a test of dictation on my computer. Can you move the meeting to three thirty on Tuesday? Thanks, and please bring the blue folder."
+{ build/dictation-tests build/speech.wav; echo "exit $?" } > build/test-dictation.log 2>&1 &
 
 # The groups don't depend on each other, so run them at the same time.
 test_groups=(logic timer music clicks island hover events snapshots)
@@ -26,7 +32,7 @@ for name in $test_groups; do
     { build/tests $name "$PWD/build/snapshots"; echo "exit $?" } > "build/test-$name.log" 2>&1 &
 done
 wait
-test_groups+=(calendar)
+test_groups+=(calendar dictation)
 
 failed=0
 for name in $test_groups; do

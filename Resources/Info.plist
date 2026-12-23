@@ -15,5 +15,6 @@
     <key>NSHighResolutionCapable</key><true/>
     <key>NSPrincipalClass</key><string>NSApplication</string>
     <key>NSAppleEventsUsageDescription</key><string>NeoIsland uses this to show the current song from Music or Spotify and to play, pause and skip tracks.</string>
+    <key>NSMicrophoneUsageDescription</key><string>NeoIsland listens only while you dictate. Your voice is turned into text on this Mac and is never saved or sent anywhere.</string>
 </dict>
 </plist>

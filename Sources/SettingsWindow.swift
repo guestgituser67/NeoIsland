@@ -5,7 +5,9 @@ import SwiftUI
 struct SettingsView: View {
     @ObservedObject var settings: Settings
     @ObservedObject var login: LoginItem
-    let calendars: CalendarController
+    let model: IslandModel
+    let recorder: ShortcutRecorder
+    let permissions: DictationPermissions
 
     var body: some View {
         Form {
@@ -28,8 +30,12 @@ struct SettingsView: View {
                 Toggle("Battery", isOn: $settings.showsBattery)
                 Toggle("Timer", isOn: $settings.showsTimer)
                 Toggle("Calendar", isOn: $settings.showsCalendar)
+                Toggle("Dictation", isOn: $settings.showsDictation)
             }
-            if settings.showsCalendar { CalendarSettings(calendars: calendars) }
+            if settings.showsCalendar { CalendarSettings(calendars: model.calendars) }
+            if settings.showsDictation {
+                DictationSettings(settings: settings, dictation: model.dictation, recorder: recorder, permissions: permissions)
+            }
             Section("Behavior") {
                 Toggle("Hide in full-screen apps", isOn: $settings.hidesInFullScreen)
                 Toggle("Launch at login", isOn: Binding(get: { login.isOn }, set: { login.set($0) }))
@@ -59,21 +65,24 @@ struct SettingsView: View {
 }
 
 final class SettingsWindow {
-    private let settings: Settings
-    private let calendars: CalendarController
+    private let model: IslandModel
     private let login = LoginItem()
+    private let recorder: ShortcutRecorder
+    private let permissions = DictationPermissions()
     private var window: NSWindow?
     private var previousApp: NSRunningApplication?
 
-    init(settings: Settings, calendars: CalendarController) {
-        self.settings = settings
-        self.calendars = calendars
+    init(model: IslandModel) {
+        self.model = model
+        recorder = ShortcutRecorder { model.dictation.isShortcutPaused = $0 }
     }
 
     func show() {
         login.refresh()
+        permissions.refresh()
         if window == nil {
-            let new = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(settings: settings, login: login, calendars: calendars)))
+            let new = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(
+                settings: model.settings, login: login, model: model, recorder: recorder, permissions: permissions)))
             new.title = "NeoIsland Settings"
             new.styleMask = [.titled, .closable, .resizable]
             new.isReleasedWhenClosed = false
@@ -89,6 +98,7 @@ final class SettingsWindow {
             }
             NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
                 self?.login.refresh()
+                self?.permissions.refresh()
             }
         }
         rememberFrontApp()

@@ -30,7 +30,7 @@ enum SmallPill: Equatable {
 enum IslandRow: Hashable {
     case music
     case events(Int)
-    /// The timer and battery share the bottom row.
+    /// The timer, microphone and battery share the bottom row.
     case controls
     case nothing
 

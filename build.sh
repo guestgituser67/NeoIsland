@@ -33,7 +33,10 @@ cp Resources/Info.plist "$APP/Contents/Info.plist"
 mv -f "$NEW" "$BIN"
 
 echo "Signing..."
-codesign --force --sign - "$APP"
+# With a certificate of its own, the app keeps its permissions when it is rebuilt. See README.
+IDENTITY="NeoIsland Local Signing"
+security find-identity -p codesigning | grep -qF "\"$IDENTITY\"" || IDENTITY="-"
+codesign --force --timestamp=none --sign "$IDENTITY" "$APP"
 codesign --verify --strict "$APP"
 
 echo "Built $APP"

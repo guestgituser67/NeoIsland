@@ -20,7 +20,30 @@ final class MemoryDefaults: UserDefaults {
     override func bool(forKey key: String) -> Bool { values[key] as? Bool ?? false }
 }
 let testDefaults = MemoryDefaults()
+testDefaults.set(false, forKey: "showsDictation") // Turned on, with a pretend microphone, where it is tested.
 func testSettings() -> Settings { Settings(defaults: testDefaults) }
+
+/// Dictation with nothing real behind it: no microphone, recogniser or clipboard.
+final class PretendMicrophone: SoundCapturing {
+    var isOn = false
+    @MainActor func requestAccess() async -> Bool { true }
+    @MainActor func start(into input: SpeechInput, onLevels: @escaping ([Float]) -> Void, onFailure: @escaping () -> Void) async throws { isOn = true }
+    func stop() { isOn = false }
+}
+final class PretendRecognizer: SpeechRecognizing {
+    var onPart: ((TranscriptPart) -> Void)?
+    @MainActor func start(onPart: @escaping (TranscriptPart) -> Void, onFailure: @escaping () -> Void) async throws -> SpeechInput {
+        self.onPart = onPart
+        return SpeechInput(format: .init(standardFormatWithSampleRate: 16000, channels: 1)!) { _ in }
+    }
+    @MainActor func finish() async {}
+    @MainActor func cancel() async {}
+}
+let microphone = PretendMicrophone(), recognizer = PretendRecognizer(), privateClipboard = NSPasteboard.withUniqueName()
+func pretendDictation() -> DictationController {
+    DictationController(session: DictationSession(recognizer: recognizer, microphone: microphone,
+                                                  inserter: TextInserter(pasteboard: privateClipboard, mayPressKeys: { false }, pressPaste: {})))
+}
 
 /// test.sh runs these groups side by side:  tests <group> <snapshot folder>
 let group = CommandLine.arguments[1]
@@ -104,8 +127,12 @@ if group == "logic" {
 
 // MARK: Settings
 if group == "logic" {
+    let fresh = Settings(defaults: MemoryDefaults())
+    check("defaults", fresh.pillWidth == 180 && fresh.topInset == 2 && fresh.showsMusic && fresh.showsBattery && fresh.showsTimer
+        && fresh.showsCalendar && fresh.showsDictation && fresh.dictationShortcut == .standard && fresh.hidesInFullScreen)
     let s = testSettings()
-    check("defaults", s.pillWidth == 180 && s.topInset == 2 && s.showsMusic && s.showsBattery && s.showsTimer && s.hidesInFullScreen)
+    s.dictationShortcut = Shortcut(keyCode: 2, modifiers: 4096)
+    check("the shortcut is saved", testSettings().dictationShortcut == Shortcut(keyCode: 2, modifiers: 4096))
     s.pillWidth = 240; s.showsMusic = false; s.hidesInFullScreen = false
     let again = testSettings()
     check("choices are saved", again.pillWidth == 240 && !again.showsMusic && !again.hidesInFullScreen && again.showsTimer)
@@ -256,7 +283,9 @@ final class ClickRig {
     }
 }
 if group == "clicks" {
-    let model = IslandModel(settings: testSettings())
+    let settings = testSettings()
+    settings.showsDictation = true
+    let model = IslandModel(settings: settings, dictation: pretendDictation())
     let rig = ClickRig(model)
     let row = model.size(for: .expanded).height - 30
     rig.click(.expanded, x: 34, y: row)
@@ -267,6 +296,13 @@ if group == "clicks" {
     check("clicking again resumes", model.timer.phase == .running)
     rig.click(.expanded, x: 146, y: row)
     check("clicking x cancels", model.timer.phase == .idle)
+    let session = model.dictation.session
+    rig.click(.expanded, x: 370, y: row) // At the right-hand end, because no battery is shown here.
+    RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+    check("clicking the microphone starts dictation", session.phase == .listening && microphone.isOn)
+    rig.click(.dictating, x: 330, y: 26)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+    check("clicking stop finishes it and turns the microphone off", session.isIdle && !microphone.isOn)
     check("panel never became key", !rig.panel.isKeyWindow && !NSApp.isActive)
 }
 
@@ -340,7 +376,7 @@ if group == "hover" {
         settings.showsMusic = false
         settings.hidesInFullScreen = true
         settings.showsTimer = true
-        let island = IslandController(settings: settings)
+        let island = IslandController(settings: settings, dictation: pretendDictation())
         island.pointer = { CGPoint(x: screen.frame.midX + point.x, y: screen.frame.maxY - point.y) }
         island.listWindows = { windows }
         return island
@@ -410,6 +446,38 @@ if group == "hover" {
     windows = []
     NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
     check("the low battery warning is shown afterwards", a.model.presentation == .popup(.battery(.low)))
+    // Dictation in full screen.
+    a.model.battery.stop()
+    windows = fullScreen
+    NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+    a.model.settings.showsDictation = true; wait(0.2)
+    check("hidden in full screen", windowsVisible() == 0)
+    point = CGPoint(x: 0, y: 50) // Resting where the pill will grow.
+    a.model.dictation.toggle(); wait(0.2)
+    check("dictation brings the pill into view", windowsVisible() == 2 && a.model.presentation == .dictating && microphone.isOn)
+    a.model.battery.onEvent?(.low); wait(1.4)
+    check("nothing covers it", a.model.presentation == .dictating)
+    recognizer.onPart?(TranscriptPart(text: "Hello.", isFinal: true))
+    a.model.dictation.toggle(); wait(0.8)
+    check("says that the text was copied, even in full screen",
+          windowsVisible() == 2 && [CopyReason.needsPermission, .passwordField].contains { a.model.presentation == .dictationMessage(DictationMessage(.copied($0))!) })
+    check("it was", privateClipboard.string(forType: .string) == "Hello." && !microphone.isOn)
+    a.model.dictation.session.dismissMessage()
+    check("then hides again, and doesn't open under a resting pointer", windowsVisible() == 0 && a.model.presentation == .collapsed)
+
+    windows = []
+    NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+    point.y = 500; wait(0.1)
+    a.model.dictation.toggle(); wait(0.2)
+    a.model.settings.showsTimer = true; wait(0.1)
+    a.model.timer.start(minutes: 0)
+    check("an alarm waits for dictation, but rings", a.model.presentation == .dictating && a.alarm.isRinging)
+    a.model.dictation.session.cancel()
+    check("then takes over", a.model.presentation == .timerDone && !microphone.isOn)
+    a.model.timer.cancel()
+    a.model.dictation.toggle(); wait(0.2)
+    a.model.settings.showsDictation = false; wait(0.2)
+    check("switching dictation off turns the microphone off", !microphone.isOn && a.model.dictation.session.isIdle)
     check("never activated", !NSApp.isActive)
 }
 
@@ -484,7 +552,8 @@ if group == "events" {
 
 // MARK: Snapshots
 /// Draws a state exactly as the app does, over a grey background so the black shape shows.
-func snapshot(_ name: String, _ model: IslandModel, _ presentation: Presentation) {
+@discardableResult
+func snapshot(_ name: String, _ model: IslandModel, _ presentation: Presentation) -> NSBitmapImageRep? {
     model.presentation = presentation
     model.size = model.size(for: presentation)
     let view = NSHostingView(rootView: IslandView(model: model).background(Color(white: 0.55)))
@@ -493,13 +562,16 @@ func snapshot(_ name: String, _ model: IslandModel, _ presentation: Presentation
     let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
     window.contentView = view
     RunLoop.main.run(until: Date().addingTimeInterval(0.15))
-    guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return check("snapshot \(name)", false) }
+    guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { check("snapshot \(name)", false); return nil }
     view.cacheDisplay(in: view.bounds, to: rep)
     let url = URL(fileURLWithPath: snapshotFolder).appendingPathComponent(name + ".png")
     check("snapshot \(name)", (try? rep.representation(using: .png, properties: [:])?.write(to: url)) != nil)
+    return rep
 }
 if group == "snapshots" {
-    let model = IslandModel(settings: testSettings())
+    let settings = testSettings()
+    settings.showsDictation = true
+    let model = IslandModel(settings: settings, dictation: pretendDictation())
     model.battery.start()
     snapshot("collapsed", model, .collapsed)
     snapshot("expanded", model, .expanded)
@@ -523,6 +595,29 @@ if group == "snapshots" {
     snapshot("timer-done", model, .timerDone)
     snapshot("battery-unplugged", model, .popup(.battery(.unplugged)))
     model.timer.cancel()
+    model.dictation.session.toggle()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+    snapshot("dictation-listening", model, .dictating)
+    model.dictation.session.waveform.add((0..<Waveform.count).map { 0.5 + 0.5 * sin(Float($0) * 0.9) * cos(Float($0) * 0.23) })
+    recognizer.onPart?(TranscriptPart(text: "Hi Sam, thanks for sending this over so quickly. I had a look at it this morning and it is nearly there. Can you move the meeting to Tuesday?", isFinal: true))
+    snapshot("dictation-talking", model, .dictating)
+    // The last two lines are the same whatever came before them, if it is the newest words that show.
+    func lastLines(_ words: String) -> Data? {
+        model.dictation.session.cancel()
+        model.dictation.session.toggle()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        recognizer.onPart?(TranscriptPart(text: words, isFinal: true))
+        return snapshot("dictation-long", model, .dictating)?.tiffRepresentation
+    }
+    let line = String(repeating: "word ", count: 10) // Exactly one line.
+    check("long dictation shows the newest words", lastLines(line + line + line + "the end") == lastLines(line + line + line + line + "the end")
+        && lastLines(line + line + line + "the end") != lastLines(line + line + line + "the start"))
+    model.dictation.session.cancel()
+    snapshot("dictation-copied", model, .dictationMessage(DictationMessage(.copied(.needsPermission))!))
+    snapshot("dictation-denied", model, .dictationMessage(DictationMessage(.failed(.microphoneDenied))!))
+    model.battery.stop()
+    model.battery.state = BatteryState(percent: 100, isPluggedIn: true, isCharging: false)
+    snapshot("controls-full", model, .expanded)
 
     let madeUp = MadeUpCalendars()
     let day = IslandModel(settings: model.settings, calendars: madeUp.controller())
@@ -553,11 +648,13 @@ if group == "snapshots" {
     model.settings.showsTimer = false
     snapshot("battery-only", model, .expanded)
     model.settings.showsBattery = false
+    model.settings.showsDictation = false
     model.battery.stop()
     snapshot("all-off", model, .expanded)
 
-    let settingsView = NSHostingView(rootView: SettingsView(settings: testSettings(), login: LoginItem(), calendars: day.calendars))
-    settingsView.frame = CGRect(x: 0, y: 0, width: 440, height: 520)
+    model.settings.showsDictation = true
+    let settingsView = NSHostingView(rootView: SettingsView(settings: testSettings(), login: LoginItem(), model: day, recorder: ShortcutRecorder(), permissions: DictationPermissions()))
+    settingsView.frame = CGRect(x: 0, y: 0, width: 440, height: 1100)
     let window = NSWindow(contentRect: settingsView.frame, styleMask: [.titled], backing: .buffered, defer: false)
     window.contentView = settingsView
     RunLoop.main.run(until: Date().addingTimeInterval(0.3))

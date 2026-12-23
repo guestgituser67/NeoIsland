@@ -20,6 +20,7 @@ To quit, click the capsule icon in the menu bar and choose **Quit NeoIsland**. *
 - **Battery:** shows the percentage when the pill is open. It pops up briefly when you plug in, unplug or drop to 20%.
 - **Timer:** 5, 15 or 25 minutes, or pick a length with − and + (hold to go faster), then press the orange button. The countdown shows in the small pill. At the end it rings and stays open until you press Dismiss.
 - **Calendar:** your next event with a countdown, a pop-up ten minutes before, and a Join button for Zoom, Meet and Teams calls. Click an event to open it in Google Calendar.
+- **Dictation:** press the microphone button or Control-Option-D, talk, and press it again. The words appear in the pill as you speak, then go in where your cursor was. Escape cancels.
 - **Settings:** pill width, distance from the top, each feature on or off, hide in full screen, launch at login.
 
 ## Connecting music (once per app)
@@ -44,6 +45,25 @@ After you rebuild the app, macOS asks once whether NeoIsland may use the saved l
 Calendars refresh every five minutes, on waking, and when you press **Refresh Now**. If one can't be reached, its last events stay on show and Settings says what is wrong. Google itself can take a while to put changes into an iCal link; NeoIsland can't speed that up.
 
 Invitations you declined are hidden when NeoIsland can tell whose calendar it is, which it can for your main Google calendar.
+
+## Dictation
+
+Your voice is turned into text by macOS itself, on this Mac. Apple says this recogniser never sends sound to its servers, and NeoIsland has no online alternative: if your language isn't available on this Mac, it says so instead. Nothing is recorded or saved. It needs macOS 26 or later.
+
+It needs two permissions:
+
+1. **Microphone:** macOS asks the first time you dictate. The microphone is on only while the pill shows a red microphone and the waveform.
+2. **Accessibility:** this lets NeoIsland press Command-V for you. After your first dictation, press **Allow** in the pill, then switch NeoIsland on in the window macOS opens. Without it, your words are copied instead and you press Command-V yourself.
+
+To insert text, NeoIsland borrows the clipboard for under a second and then puts back what was there. If it isn't sure the text belongs where the cursor is, it copies the text and says so. It never types into password fields.
+
+You can change the shortcut in Settings. If another app uses the same one, choose a different one there: macOS doesn't tell NeoIsland about such clashes.
+
+## Keeping permissions after a rebuild
+
+macOS recognises an app by its signature. By default this app is signed without a certificate, so every rebuild looks like a new app, and permissions such as Microphone and Accessibility have to be given again. If Accessibility looks switched on but doesn't work, remove NeoIsland from that list with the − button and allow it again.
+
+`build.sh` uses a certificate named **NeoIsland Local Signing** if your Keychain has one, which avoids this.
 
 ## Good to know
 
@@ -78,8 +98,10 @@ cd ~/NeoIsland && swiftc Tests/live_hover.swift -o build/live_hover && build/liv
 | `BatteryMonitor`, `CountdownTimer`, `MusicController`, `MusicScripts` | The features |
 | `CalendarController`, `CalendarFetcher`, `CalendarLinks`, `CalendarOpener` | Keeping calendars up to date, their links, and opening events |
 | `ICalendar`, `CalendarFeed`, `Recurrence`, `CalendarTime`, `CalendarTimeZones`, `MeetingLink`, `CalendarAgenda` | Reading calendar files and choosing what is next |
+| `DictationController`, `DictationSession`, `SpeechRecognizer`, `Microphone`, `Transcript` | Dictation, from microphone to words |
+| `TextInserter`, `Clipboard`, `Shortcut` | Putting the words where the cursor is, and the global shortcut |
 | `Popups`, `IslandPlan` | What matters most when several things happen at once |
-| `BatteryViews`, `TimerViews`, `MusicViews`, `CalendarViews` | How the features look |
+| `BatteryViews`, `TimerViews`, `MusicViews`, `CalendarViews`, `DictationViews` | How the features look |
 | `Settings`, `SettingsWindow` | Saved choices and the Settings window |
 
 The code avoids SwiftUI's `@State`, because in the macOS 27 SDK it needs a compiler plugin that comes only with Xcode. State lives in `ObservableObject` classes instead.
@@ -114,6 +136,14 @@ Song details come from Music's and Spotify's AppleScript interfaces. The apps al
 - [ ] Ten minutes before an event with a video call, a pop-up appears and Join opens the call.
 - [ ] Turn Wi-Fi off and press Refresh Now: the events stay, and Settings says you're offline.
 - [ ] An invitation you declined, and a cancelled meeting, don't show.
+
+**Dictation**
+- [ ] Click in a text field, press Control-Option-D, allow the microphone, and talk. The waveform moves and words appear.
+- [ ] Press the shortcut again: the text is copied. Press Allow, switch NeoIsland on, and try again: now it goes in by itself.
+- [ ] Try it in Notes, in your browser and in Terminal. Your cursor stays where it was.
+- [ ] Copy something first, dictate, then press Command-V: what you copied is still there.
+- [ ] Try it in a password field: nothing is typed.
+- [ ] Escape cancels, and the orange microphone dot in the menu bar goes away when you finish.
 
 **Settings**
 - [ ] Both sliders move the pill as you drag, and each feature switch works.

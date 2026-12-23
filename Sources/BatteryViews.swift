@@ -28,6 +28,7 @@ struct BatteryLabel: View {
         }
         .font(.system(size: 12, weight: .medium))
         .foregroundStyle(.white)
+        .fixedSize()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Battery \(state.percent) percent\(state.isPluggedIn ? ", plugged in" : "")")
     }

@@ -4,7 +4,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private let settings = Settings()
     private lazy var island = IslandController(settings: settings)
-    private lazy var settingsWindow = SettingsWindow(settings: settings, calendars: island.model.calendars)
+    private lazy var settingsWindow = SettingsWindow(model: island.model)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = makeMainMenu()

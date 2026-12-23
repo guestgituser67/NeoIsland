@@ -13,6 +13,8 @@ final class Settings: ObservableObject {
     @Published var showsBattery: Bool { didSet { save(showsBattery, "showsBattery") } }
     @Published var showsTimer: Bool { didSet { save(showsTimer, "showsTimer") } }
     @Published var showsCalendar: Bool { didSet { save(showsCalendar, "showsCalendar") } }
+    @Published var showsDictation: Bool { didSet { save(showsDictation, "showsDictation") } }
+    @Published var dictationShortcut: Shortcut { didSet { save(dictationShortcut.stored, "dictationShortcut") } }
     @Published var hidesInFullScreen: Bool { didSet { save(hidesInFullScreen, "hidesInFullScreen") } }
 
     private let defaults: UserDefaults
@@ -30,6 +32,8 @@ final class Settings: ObservableObject {
         showsBattery = flag("showsBattery")
         showsTimer = flag("showsTimer")
         showsCalendar = flag("showsCalendar")
+        showsDictation = flag("showsDictation")
+        dictationShortcut = Shortcut(stored: defaults.object(forKey: "dictationShortcut")) ?? .standard
         hidesInFullScreen = flag("hidesInFullScreen")
     }
 

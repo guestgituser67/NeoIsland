@@ -5,6 +5,8 @@ enum Presentation: Equatable {
     case expanded
     case popup(Popup)
     case timerDone
+    case dictating
+    case dictationMessage(DictationMessage)
 }
 
 /// Everything the pill's view needs to draw itself.
@@ -18,13 +20,16 @@ final class IslandModel: ObservableObject {
     let timer: CountdownTimer
     let music = MusicController()
     let calendars: CalendarController
+    let dictation: DictationController
 
     static let expandedWidth: CGFloat = 400
 
-    init(settings: Settings, timer: CountdownTimer = CountdownTimer(), calendars: CalendarController = CalendarController()) {
+    init(settings: Settings, timer: CountdownTimer = CountdownTimer(), calendars: CalendarController = CalendarController(),
+         dictation: DictationController = DictationController()) {
         self.settings = settings
         self.timer = timer
         self.calendars = calendars
+        self.dictation = dictation
         size = Self.collapsedSize(width: settings.pillWidth)
         topInset = settings.topInset
     }
@@ -35,7 +40,7 @@ final class IslandModel: ObservableObject {
         if settings.showsMusic { rows.append(.music) }
         // Calendars take up no room until one has been added. One line says so if nothing is coming up.
         if settings.showsCalendar, !calendars.sources.isEmpty { rows.append(.events(max(calendars.upcoming.count, 1))) }
-        if settings.showsTimer || settings.showsBattery { rows.append(.controls) }
+        if settings.showsTimer || settings.showsBattery || settings.showsDictation { rows.append(.controls) }
         // "No music playing" only earns its place when there is nothing better to show.
         if rows.first == .music, rows.contains(where: { $0 != .music && $0 != .controls }), !music.hasSomethingToShow { rows.removeFirst() }
         return rows.isEmpty ? [.nothing] : rows
@@ -62,6 +67,8 @@ final class IslandModel: ObservableObject {
         case .popup(.battery): return PillSize(width: 260, height: 40, radius: 20)
         case .popup(.calendar): return PillSize(width: 340, height: 52, radius: 26)
         case .timerDone: return PillSize(width: 300, height: 52, radius: 26)
+        case .dictating: return PillSize(width: 360, height: 88, radius: 30)
+        case .dictationMessage: return PillSize(width: 320, height: 52, radius: 26)
         }
     }
 }

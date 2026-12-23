@@ -27,7 +27,7 @@ final class IslandController {
     private var popupDismissal: DispatchWorkItem?
     /// Set after dismissing the alarm, so the pill closes even though the mouse is on it.
     private var ignoreHoverUntilMouseLeaves = false
-    /// Where the pointer was resting when a pop-up grew underneath it. That isn't a hover until it moves.
+    /// Where the pointer was resting when the pill grew underneath it by itself. That isn't a hover until it moves.
     private var restingPointer: CGPoint?
     let alarm = Alarm()
     private var isAsleep = false
@@ -47,9 +47,10 @@ final class IslandController {
 
     // MARK: Setup
 
-    init(settings: Settings, timer: CountdownTimer = CountdownTimer(), calendars: CalendarController = CalendarController()) {
+    init(settings: Settings, timer: CountdownTimer = CountdownTimer(), calendars: CalendarController = CalendarController(),
+         dictation: DictationController = DictationController()) {
         self.settings = settings
-        model = IslandModel(settings: settings, timer: timer, calendars: calendars)
+        model = IslandModel(settings: settings, timer: timer, calendars: calendars, dictation: dictation)
     }
 
     func start() {
@@ -88,6 +89,8 @@ final class IslandController {
         model.timer.onChange = { [weak self] in self?.timerChanged() }
         model.calendars.onSoon = { [weak self] in self?.show(.calendar($0)) }
         model.calendars.onOpen = { [weak self] in self?.close() }
+        model.dictation.canShow = { [weak self] in self?.builtInScreen != nil }
+        model.dictation.onChange = { [weak self] in self?.dictationChanged() }
         // Rows come and go, so the pill may need a new size.
         contentWatcher = Publishers.Merge(model.music.objectWillChange, model.calendars.objectWillChange)
             .receive(on: DispatchQueue.main).sink { [weak self] in self?.render(animated: true) }
@@ -115,15 +118,22 @@ final class IslandController {
         settings.showsMusic ? model.music.start() : model.music.stop()
         settings.showsBattery ? model.battery.start() : model.battery.stop()
         settings.showsCalendar ? model.calendars.start() : model.calendars.stop()
+        settings.showsDictation ? model.dictation.start(shortcut: settings.dictationShortcut) : model.dictation.stop()
         if !settings.showsTimer { model.timer.cancel() }
         if let popup = popups.current, !isStillTrue(popup) { popups.finishCurrent() }
 
-        var behavior: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
-        if !settings.hidesInFullScreen { behavior.insert(.fullScreenAuxiliary) }
-        for window in [panel, sensor] where window.collectionBehavior != behavior { window.collectionBehavior = behavior }
-
+        updateWindowBehavior()
         model.topInset = settings.topInset
         layoutChanged(spaceChanged: false)
+    }
+
+    /// Dictation is always in view, even over a full-screen app: it shows that the microphone is on.
+    private var hidesInFullScreen: Bool { settings.hidesInFullScreen && model.dictation.session.isIdle }
+
+    private func updateWindowBehavior() {
+        var behavior: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        if !hidesInFullScreen { behavior.insert(.fullScreenAuxiliary) }
+        for window in [panel, sensor] where window.collectionBehavior != behavior { window.collectionBehavior = behavior }
     }
 
     // MARK: Position and visibility
@@ -176,7 +186,7 @@ final class IslandController {
             // When the menu bar slides down over a full-screen app, its windows move down too and
             // look like a maximised window. So once hidden, allow for that until the Space changes.
             let topSlack = isShown || spaceChanged ? screen.safeAreaInsets.top : 40
-            show = !settings.hidesInFullScreen || !isFullScreen(on: screen, topSlack: topSlack)
+            show = !hidesInFullScreen || !isFullScreen(on: screen, topSlack: topSlack)
         } else {
             show = false // Lid closed with an external display: there is no built-in screen to sit on.
         }
@@ -187,6 +197,7 @@ final class IslandController {
             sensor.orderFrontRegardless()
             render(animated: true)
         } else {
+            model.dictation.session.cancel() // Never listen unseen.
             popups.finishCurrent()
             setHovering(false)
             render(animated: false)
@@ -285,7 +296,7 @@ final class IslandController {
     // MARK: State
 
     /// Pop-ups wait or are dropped while the pill is hidden, already open or ringing.
-    private var canShowPopup: Bool { isShown && !isHovering && model.timer.phase != .finished }
+    private var canShowPopup: Bool { isShown && !isHovering && model.timer.phase != .finished && model.dictation.session.isIdle }
 
     private func show(_ popup: Popup) {
         if popup == popups.current { timedPopup = nil } // Start its time again.
@@ -308,9 +319,7 @@ final class IslandController {
         timedPopup = popups.current
         popupDismissal?.cancel()
         popupDismissal = nil
-        restingPointer = nil
         guard let popup = popups.current else { return }
-        restingPointer = pointer()
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             // Don't take a button away from under the pointer. Ask again later.
@@ -332,6 +341,12 @@ final class IslandController {
         render(animated: true)
     }
 
+    private func dictationChanged() {
+        updateWindowBehavior()
+        recheckFullScreen(spaceChanged: false)
+        render(animated: true)
+    }
+
     /// Closes the pill because its button was pressed, although the pointer is still on it.
     private func close() {
         isHovering = false
@@ -341,7 +356,9 @@ final class IslandController {
     }
 
     private var currentPresentation: Presentation {
+        if model.dictation.session.isActive { return .dictating }
         if model.timer.phase == .finished { return .timerDone } // Stays until dismissed.
+        if let message = DictationMessage(model.dictation.session.phase) { return .dictationMessage(message) }
         if let popup = popups.current, !isHovering || popup.hasButton { return .popup(popup) }
         if isHovering { return .expanded }
         return .collapsed
@@ -352,6 +369,7 @@ final class IslandController {
         let next = currentPresentation
         let size = model.size(for: next)
         guard next != model.presentation || size != model.size else { return }
+        if next != model.presentation { restingPointer = isHovering || next == .collapsed ? nil : pointer() }
 
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         // Opening has a little bounce; closing settles without one, like something being put away.
