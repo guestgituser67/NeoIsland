@@ -112,14 +112,14 @@ if group == "logic" {
     q.add(.battery(.low), isFree: true)
     q.add(.battery(.unplugged), isFree: true)
     check("a lesser pop-up doesn't cover an urgent one", q.current == .battery(.low))
-    q.finishCurrent(); q.showNext { _ in true }
+    q.finishCurrent(); q.showNext()
     check("and isn't kept for later", q.current == nil)
     q.add(.battery(.low), isFree: false)
     check("an urgent one waits while the pill is busy", q.current == nil)
     var stale = q
-    q.showNext { _ in true }
+    q.showNext()
     check("then shows", q.current == .battery(.low))
-    stale.showNext { _ in false }
+    stale.update { _ in nil }; stale.showNext()
     check("unless it's no longer true", stale.current == nil)
 }
 
@@ -571,6 +571,160 @@ if group == "events" {
     check("hovering opens the pill to fit", model.presentation == .expanded && model.size.height == IslandRow.height(of: [.events(2), .controls]))
     settings.showsCalendar = false; wait(0.2)
     check("switching it off removes it", model.rows == [.music, .controls] && model.smallPill == .empty)
+}
+
+// MARK: Several things at once
+if group == "together" {
+    func wait(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
+    let screen = NSScreen.screens[0].frame
+    /// A fresh island in which only what a test needs is switched on.
+    final class Scene {
+        let calendars = MadeUpCalendars(), island: IslandController
+        var point = CGPoint(x: 0, y: 500) // From the top centre of the screen.
+        var windows: [FullScreenDetector.Window] = []
+        var model: IslandModel { island.model }
+        init() {
+            let settings = Settings(defaults: MemoryDefaults())
+            settings.showsMusic = false; settings.showsBattery = false; settings.showsClaude = false; settings.showsShelf = false
+            island = IslandController(settings: settings, calendars: calendars.controller(), dictation: pretendDictation())
+            let screen = NSScreen.screens[0].frame
+            island.pointer = { [unowned self] in CGPoint(x: screen.midX + point.x, y: screen.maxY - point.y) }
+            island.listWindows = { [unowned self] in windows }
+            island.start()
+            _ = model.calendars.add(name: "Work", link: "https://example.com/a.ics")
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        }
+        func load(_ events: [(title: String, start: Double, length: Double, link: String)]) {
+            calendars.set(events); model.calendars.refresh()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        }
+        func hover(_ y: CGFloat) { point.y = y; island.mouseChanged() }
+        /// The titles in the event pop-up, if that is what the pill shows.
+        var popup: [String]? {
+            if case .popup(.calendar(let events)) = model.presentation { return events.map(\.title) }
+            return nil
+        }
+        func end() { model.settings.showsDictation = false; model.settings.showsTimer = false; model.settings.showsCalendar = false; RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+    }
+    func post(_ name: Notification.Name) { NSWorkspace.shared.notificationCenter.post(name: name, object: nil) }
+
+    var s = Scene()
+    s.model.timer.start(minutes: 0)
+    s.load([("Standup", 8, 30, "")])
+    check("an event pop-up waits for the alarm", s.model.presentation == .timerDone)
+    s.hover(20); s.model.timer.cancel()
+    check("and still comes after Dismiss is clicked", s.popup == ["Standup"])
+    s.model.timer.start(minutes: 0); wait(0.5); s.model.timer.cancel()
+    check("a pop-up covered by the alarm comes back", s.popup == ["Standup"])
+    s.model.dictation.toggle(); wait(0.2); s.hover(20); s.hover(500); s.model.dictation.session.cancel()
+    check("or by dictation", s.popup == ["Standup"])
+    s.end()
+
+    s = Scene()
+    s.model.dictation.toggle(); wait(0.2)
+    s.load([("Moved", 5, 30, ""), ("Cancelled", 6, 30, ""), ("Stays", 7, 30, "")])
+    let stays = s.model.calendars.agenda.events[2]
+    s.load([("Moved", 120, 30, ""), ("Stays", 7, 30, "")])
+    let isSameTime = s.model.calendars.agenda.events.contains(stays) // Unless a second passed in between.
+    s.model.dictation.session.cancel()
+    check("a waiting pop-up leaves out events that were moved or cancelled", s.popup == ["Stays"] || (!isSameTime && s.popup?.contains("Moved") != true))
+    s.end()
+
+    s = Scene()
+    s.model.battery.state = BatteryState(percent: 15, isPluggedIn: false, isCharging: false)
+    s.model.battery.onEvent?(.low)
+    check("low battery shows", s.model.presentation == .popup(.battery(.low)))
+    s.load([("Standup", 8, 30, "")])
+    check("an event is more urgent", s.popup == ["Standup"])
+    s.model.calendars.onOpen?()
+    check("but the battery warning isn't lost", s.model.presentation == .popup(.battery(.low)))
+    s.end()
+
+    s = Scene()
+    post(NSWorkspace.willSleepNotification)
+    s.load([("Standup", 8, 30, "")])
+    check("no pop-up to a sleeping Mac", s.popup == nil)
+    post(NSWorkspace.didWakeNotification)
+    check("it comes on waking", s.popup == ["Standup"])
+    post(NSWorkspace.screensDidSleepNotification)
+    check("nor to a dark display", s.popup == nil)
+    post(NSWorkspace.screensDidWakeNotification)
+    check("where it comes back too", s.popup == ["Standup"])
+    s.end()
+
+    s = Scene()
+    for name in [NSWorkspace.screensDidSleepNotification, NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.willSleepNotification] {
+        s.model.dictation.toggle(); wait(0.2)
+        let wasOn = microphone.isOn
+        post(name); wait(0.1)
+        check("the microphone goes off when nobody can see the pill: \(name.rawValue)", wasOn && !microphone.isOn && s.model.dictation.session.isIdle)
+    }
+    post(NSWorkspace.didWakeNotification)
+    s.model.dictation.toggle(); wait(0.2)
+    recognizer.onPart?(TranscriptPart(text: "Hello.", isFinal: true))
+    s.model.timer.start(minutes: 0)
+    s.model.dictation.toggle(); wait(1)
+    if case .dictationMessage = s.model.presentation { check("'Text Copied' isn't hidden by an alarm", true) } else { check("'Text Copied' isn't hidden by an alarm", false) }
+    s.model.dictation.session.dismissMessage()
+    check("the alarm is next", s.model.presentation == .timerDone)
+    s.model.timer.cancel()
+
+    // Dictating over a full-screen app, and stopping while its menu bar is pulled down.
+    let (w, h) = (screen.width, screen.height)
+    func visible() -> Bool { s.island.model.dictation.canShow() && NSApp.windows.contains { $0 is IslandPanel && $0.isVisible && $0.alphaValue > 0 && $0.frame.width > 300 } }
+    let others = Set(NSApp.windows.filter { $0 is IslandPanel && $0.isVisible })
+    s.windows = [.init(pid: 1, layer: 0, bounds: CGRect(x: 0, y: 0, width: w, height: h))]
+    post(NSWorkspace.activeSpaceDidChangeNotification)
+    let mine = others.subtracting(NSApp.windows.filter { $0 is IslandPanel && $0.isVisible })
+    s.model.dictation.toggle(); wait(0.2)
+    let shown = mine.contains { $0.isVisible }
+    s.windows = [.init(pid: 1, layer: 0, bounds: CGRect(x: 0, y: 30, width: w, height: h - 30))]
+    s.model.dictation.session.cancel(); wait(0.1)
+    check("the pill leaves a full-screen app after dictation, even with the menu bar down", !mine.isEmpty && shown && !mine.contains { $0.isVisible })
+    s.end()
+
+    // What is on show must follow the model while the pill stays open.
+    s = Scene()
+    s.model.settings.showsShelf = true
+    let folder = claudeFolder.appending(path: "Shelf")
+    try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let file = folder.appending(path: "a.txt")
+    try! Data().write(to: file)
+    func picture(_ view: NSView) -> Data? {
+        let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+        view.cacheDisplay(in: view.bounds, to: rep)
+        return rep.tiffRepresentation
+    }
+    func host() -> (NSWindow, NSView) {
+        let view = NSHostingView(rootView: IslandView(model: s.model).background(Color(white: 0.55)))
+        view.sizingOptions = []
+        view.frame = CGRect(x: 0, y: 0, width: 440, height: 340)
+        let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = view
+        wait(0.3)
+        return (window, view)
+    }
+    func isUpToDate(_ live: NSView) -> Bool { wait(0.8); let fresh = host(); defer { _ = fresh.0 }; 
+        let (a, b) = (picture(live), picture(fresh.1))
+        if a != b { // Leave them for a person to compare.
+            for (name, data) in [("live", a), ("fresh", b)] {
+                try? NSBitmapImageRep(data: data!)?.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: snapshotFolder + "/differs-\(name).png"))
+            }
+        }
+        return a == b
+    }
+    let live = host()
+    s.model.shelf.add([file]); wait(0.3)
+    check("small pill: files appear", s.model.smallPill == .files(1) && isUpToDate(live.1))
+    s.model.settings.showsShelf = false
+    check("small pill: and go when the shelf is switched off", s.model.smallPill == .empty && isUpToDate(live.1))
+    s.model.settings.showsShelf = true; wait(0.1)
+    s.hover(15)
+    check("open pill: files show", s.model.rows.contains(.shelf) && isUpToDate(live.1))
+    s.model.shelf.removeAll()
+    check("open pill: Clear leaves nothing behind", !s.model.rows.contains(.shelf) && isUpToDate(live.1))
+    s.end()
+    check("never activated", !NSApp.isActive)
 }
 
 // MARK: Snapshots

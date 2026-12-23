@@ -24,6 +24,7 @@ struct CalendarFeed {
     var events: [CalendarEvent] = []
     /// The file asked for more repeats than is reasonable, so some may be missing.
     var isIncomplete = false
+    private var zone: TimeZone
 
     private static let maxEvents = 10_000
 
@@ -31,6 +32,7 @@ struct CalendarFeed {
     ///   - zone: the Mac's time zone.
     ///   - owner: whose calendar this is, if known, to recognise invitations they declined.
     init(_ data: Data, window: DateInterval, zone: TimeZone, source: UUID, owner: String? = nil) throws {
+        self.zone = zone
         let budget = WorkBudget(10_000_000)
         for calendar in try ICSParser.parse(data) {
             // A main Google calendar is named after its owner's address unless they rename it.
@@ -42,6 +44,20 @@ struct CalendarFeed {
         events.sort { ($0.start, $0.title, $0.uid) < ($1.start, $1.title, $1.uid) }
         isIncomplete = budget.isExhausted || events.count > Self.maxEvents
         if events.count > Self.maxEvents { events.removeLast(events.count - Self.maxEvents) }
+    }
+
+    /// The same days in another time zone. Only whole-day events depend on where the Mac is.
+    func moved(to new: TimeZone) -> CalendarFeed {
+        var feed = self
+        feed.zone = new
+        feed.events = events.map { event in
+            guard event.isAllDay else { return event }
+            var event = event
+            event.start = new.date(at: zone.wallTime(at: event.start))
+            event.end = new.date(at: zone.wallTime(at: event.end))
+            return event
+        }
+        return feed
     }
 
     /// The address in a private Google link: /calendar/ical/someone%40example.com/private-…/basic.ics

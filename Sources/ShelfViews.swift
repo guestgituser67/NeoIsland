@@ -24,7 +24,11 @@ struct ShelfRow: View {
                     }
                 }
             }
-            Button { airDrop.send(shelf.urls) } label: { Image(systemName: "dot.radiowaves.left.and.right") }
+            Button { airDrop.send(shelf.urls) } label: {
+                Image(systemName: "dot.radiowaves.left.and.right")
+                    // A flat drawing. The usual layered one comes out black in pictures taken by the tests.
+                    .symbolRenderingMode(.palette).foregroundStyle(.white, .white)
+            }
                 .disabled(shelf.urls.isEmpty)
                 .help("AirDrop these files")
                 .accessibilityLabel("AirDrop these files")

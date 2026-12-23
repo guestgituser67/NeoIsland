@@ -31,8 +31,11 @@ final class IslandController {
     private var restingPointer: CGPoint?
     let alarm = Alarm()
     private var isAsleep = false
+    private var isDisplayAsleep = false
     private var finishedAsleep = false
     private var isShown = false
+    /// Whether the front app is full screen, as far as can be told. See `updateVisibility`.
+    private var isInFullScreen = false
     private var mouseMonitors: [Any] = []
     private var safetyTimer: Timer?
     private var pendingCollapse: DispatchWorkItem?
@@ -84,6 +87,13 @@ final class IslandController {
         }
         ws.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
             self?.isAsleep = true
+            self?.render(animated: false)
+        }
+        for (name, isAsleep) in [(NSWorkspace.screensDidSleepNotification, true), (NSWorkspace.screensDidWakeNotification, false)] {
+            ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.isDisplayAsleep = isAsleep
+                self?.render(animated: false)
+            }
         }
         ws.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in self?.didWake() }
         model.battery.onEvent = { [weak self] in self?.show(.battery($0)) }
@@ -120,6 +130,7 @@ final class IslandController {
 
     private func didWake() {
         isAsleep = false
+        isDisplayAsleep = false
         layoutChanged()
         model.battery.refresh()
         model.timer.tick()
@@ -140,7 +151,6 @@ final class IslandController {
         settings.showsClaude ? model.claude.start() : model.claude.stop()
         if !settings.showsTimer { model.timer.cancel() }
         for window in [panel, sensor] { (window.contentView as? ShelfDropView)?.isOn = settings.showsShelf }
-        if let popup = popups.current, !isStillTrue(popup) { popups.finishCurrent() }
 
         updateWindowBehavior()
         model.topInset = settings.topInset
@@ -204,9 +214,10 @@ final class IslandController {
         let show: Bool
         if let screen = builtInScreen {
             // When the menu bar slides down over a full-screen app, its windows move down too and
-            // look like a maximised window. So once hidden, allow for that until the Space changes.
-            let topSlack = isShown || spaceChanged ? screen.safeAreaInsets.top : 40
-            show = !hidesInFullScreen || !isFullScreen(on: screen, topSlack: topSlack)
+            // look like a maximised window. So once in full screen, allow for that until the Space changes.
+            let topSlack = isInFullScreen && !spaceChanged ? 40 : screen.safeAreaInsets.top
+            isInFullScreen = isFullScreen(on: screen, topSlack: topSlack)
+            show = !hidesInFullScreen || !isInFullScreen
         } else {
             show = false // Lid closed with an external display: there is no built-in screen to sit on.
         }
@@ -218,7 +229,6 @@ final class IslandController {
             render(animated: true)
         } else {
             model.dictation.session.cancel() // Never listen unseen.
-            popups.finishCurrent()
             setHovering(false)
             render(animated: false)
             panel.orderOut(nil)
@@ -312,8 +322,12 @@ final class IslandController {
             // Leaving one window may only mean the other has taken over. If the drag has left the
             // pill, it closes first, so it never flashes its usual contents on the way.
             let work = DispatchWorkItem { [weak self] in
-                self?.fileDrag = nil
-                self?.render(animated: true)
+                guard let self else { return }
+                self.fileDrag = nil
+                // Just outside the shape still counts as near, but the usual contents may be taller.
+                // Opening them would put the pill back under the file, over and over.
+                if !self.geometry.isHovered(self.pointer(), self.model.size) { self.setHovering(false) }
+                self.render(animated: true)
             }
             fileDragEnd = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
@@ -326,7 +340,7 @@ final class IslandController {
         guard hovering != isHovering else { return }
         isHovering = hovering
         if hovering {
-            if popups.current?.hasButton != true { popups.clear() }
+            if currentPresentation == .expanded { popups.clear() }
             model.music.pillOpened()
             model.shelf.refresh()
         } else {
@@ -337,26 +351,34 @@ final class IslandController {
 
     // MARK: State
 
-    /// Pop-ups wait or are dropped while the pill is hidden, already open or ringing.
-    private var canShowPopup: Bool { isShown && !isHovering && model.timer.phase != .finished && model.dictation.session.isIdle }
+    /// Pop-ups wait while nobody can see the pill, or while it shows something that matters more.
+    private var isCovered: Bool {
+        !isShown || isAsleep || isDisplayAsleep || model.timer.phase == .finished || !model.dictation.session.isIdle
+    }
 
     private func show(_ popup: Popup) {
         if popup == popups.current { timedPopup = nil } // Start its time again.
-        popups.add(popup, isFree: canShowPopup)
+        popups.update(latest)
+        popups.add(popup, isFree: !isCovered && !isHovering)
         render(animated: true)
     }
 
-    private func isStillTrue(_ popup: Popup) -> Bool {
+    /// The pop-up as it should be now, or nil if it is no longer true.
+    private func latest(_ popup: Popup) -> Popup? {
         switch popup {
-        case .battery(.low): return model.battery.state?.isLow == true
-        case .battery: return model.battery.state != nil
-        case .calendar(let events): return settings.showsCalendar && events.contains { $0.start > Date() }
+        case .battery(.low): return model.battery.state?.isLow == true ? popup : nil
+        case .battery: return model.battery.state != nil ? popup : nil
+        case .calendar(let events):
+            // Any of them may have been moved, cancelled or switched off meanwhile.
+            let due = model.calendars.stillDue(events)
+            return due.isEmpty ? nil : .calendar(due)
         }
     }
 
     /// Brings on a pop-up that was waiting, and gives each one its few seconds.
     private func updatePopup() {
-        if canShowPopup { popups.showNext(ifStillTrue: isStillTrue) }
+        popups.update(latest)
+        if isCovered { popups.putBack() } else if !isHovering { popups.showNext() }
         guard popups.current != timedPopup else { return }
         timedPopup = popups.current
         popupDismissal?.cancel()
@@ -399,8 +421,9 @@ final class IslandController {
 
     private var currentPresentation: Presentation {
         if model.dictation.session.isActive { return .dictating }
-        if model.timer.phase == .finished { return .timerDone } // Stays until dismissed.
+        // Before the alarm, which goes on ringing, because this goes away by itself.
         if let message = DictationMessage(model.dictation.session.phase) { return .dictationMessage(message) }
+        if model.timer.phase == .finished { return .timerDone } // Stays until dismissed.
         if isHovering, let fileDrag { return .fileDrag(fileDrag) }
         if let popup = popups.current, !isHovering || popup.hasButton { return .popup(popup) }
         if isHovering { return .expanded }

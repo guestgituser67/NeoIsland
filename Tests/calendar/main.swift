@@ -480,6 +480,68 @@ do {
     check("switched off, it does nothing", fetches == stopped && titles(calendars).isEmpty && calendars.problems.isEmpty)
 }
 
+// MARK: Several calendars that don't behave
+do {
+    var clock = date("20260105T095500")
+    var pending: [String: (Result<Data, CalendarProblem>) -> Void] = [:]
+    var popups: [[String]] = []
+    let calendars = CalendarController(defaults: MemoryDefaults(), store: MemoryLinks(), fetch: { url, finish in
+        DispatchQueue.main.async { pending[url.lastPathComponent] = finish }
+    }, clock: { clock })
+    calendars.onSoon = { popups.append($0.map(\.title)) }
+    calendars.start()
+    _ = calendars.add(name: "A", link: "https://example.com/a.ics"); _ = calendars.add(name: "B", link: "https://example.com/b.ics")
+    func answer(_ name: String, _ result: Result<Data, CalendarProblem>) {
+        waitUntil { pending[name] != nil }
+        let finish = pending.removeValue(forKey: name)!
+        let count = calendars.feeds.count + calendars.problems.count
+        DispatchQueue.global().async { finish(result) }
+        waitUntil { calendars.feeds.count + calendars.problems.count != count }
+    }
+    let interview = "DTSTART:20260105T150000Z\nDTEND:20260105T153000Z\nSUMMARY:Interview"
+    answer("a.ics", .failure(.notFound))
+    check("says so if nothing could be loaded", calendars.hasTrouble && calendars.emptyMessage == "Couldn't load your calendars")
+    answer("b.ics", .success(ics("")))
+    check("never claims there is nothing on when a calendar is missing", calendars.hasTrouble && calendars.emptyMessage == "Couldn't load some of your calendars")
+    var broken = calendars.sources[0]; broken.isOn = false; calendars.update(broken)
+    check("a calendar that is switched off doesn't count", !calendars.hasTrouble && calendars.emptyMessage == "No upcoming events")
+    broken.isOn = true; calendars.update(broken)
+    waitUntil { pending.count == 2 }
+    pending.removeValue(forKey: "b.ics").map { finish in DispatchQueue.global().async { finish(.success(ics(event(interview, uid: "original")))) } }
+    waitUntil { popups.count == 1 }
+    pending.removeValue(forKey: "a.ics").map { finish in DispatchQueue.global().async { finish(.success(ics(event(interview, uid: "copy")))) } }
+    waitUntil { calendars.feeds.count == 2 }
+    check("a copy with another id doesn't pop up again", popups == [["Interview"]])
+    let due = calendars.agenda.startingSoon(at: clock)
+    check("knows what is still due", calendars.stillDue(due) == due)
+    var copy = due[0]; copy.uid = "copy"
+    check("also from another calendar's copy", calendars.stillDue([copy]) == due)
+    clock = date("20260105T100100")
+    check("and what isn't", calendars.stillDue(due).isEmpty)
+    calendars.stop()
+}
+
+// MARK: Travelling, and events that last for days
+do {
+    let losAngeles = TimeZone(identifier: "America/Los_Angeles")!
+    let window = DateInterval(start: date("20260104"), duration: 9 * 86_400)
+    let file = ics(event("DTSTART;VALUE=DATE:20260106\nSUMMARY:Holiday", uid: "h") + "\n" + event("DTSTART:20260105T140000Z\nDTEND:20260107T220000Z\nSUMMARY:Conference", uid: "c"))
+    let feed = try! CalendarFeed(file, window: window, zone: newYork, source: work)
+    let moved = feed.moved(to: losAngeles)
+    let holiday = moved.events.first { $0.title == "Holiday" }!, conference = moved.events.first { $0.title == "Conference" }!
+    check("a whole-day event keeps its day in another time zone", holiday.start == date("20260106", losAngeles) && holiday.end == date("20260107", losAngeles))
+    check("a timed event keeps its moment", conference.start == date("20260105T090000"))
+    check("and back again changes nothing", moved.moved(to: newYork).events == feed.events)
+    var calendar = Calendar(identifier: .gregorian); calendar.timeZone = newYork
+    func when(_ now: String, _ event: CalendarEvent) -> String {
+        CalendarText.when(event, now: date(now), calendar: calendar, locale: Locale(identifier: "en_US")).replacingOccurrences(of: "\u{202F}", with: " ")
+    }
+    check("an event that ends another day says which", when("20260105T100000", conference), "Now, until Wed 5:00 PM")
+    check("but not on its last day", when("20260107T100000", conference), "Now, until 5:00 PM")
+    var party = conference; party.end = date("20260106T000000")
+    check("nor when it ends at midnight", when("20260105T200000", party), "Now, until 12:00 AM")
+}
+
 // MARK: Too much of everything
 do {
     func timed(_ name: String, limit: TimeInterval, _ data: Data) -> CalendarFeed {

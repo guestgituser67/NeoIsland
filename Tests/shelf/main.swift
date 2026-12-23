@@ -132,6 +132,13 @@ do {
     shelf.add([file]); wait(0.2)
     check("dropping a new one with that name replaces it", shelf.items.count == 1 && !shelf.items[0].isMissing)
 
+    let report = make("report.txt", "original"), old = folder.appendingPathComponent("old report.txt")
+    shelf.removeAll(); shelf.add([report]); wait(0.2)
+    try fm.moveItem(at: report, to: old); look()
+    _ = make("report.txt", "a different file"); look()
+    check("isn't fooled by another file that takes over the old name later", shelf.urls.map(\.path) == [old.path])
+    check("and remembers that after a relaunch", FileShelf(defaults: defaults).items.map(\.name) == ["old report.txt"])
+
     let other = make("other.txt")
     shelf.refresh(); shelf.removeAll(); shelf.add([other]); wait(0.3)
     check("clearing while looking isn't undone", shelf.items.map(\.name) == ["other.txt"])
@@ -347,6 +354,14 @@ if let rig = DragRig(quietSettings()) {
     check("below the open pill the drag reaches what's underneath", rig.over == nil)
     check("leaving closes it", soon { model.presentation == .collapsed && !rig.sensor.ignoresMouseEvents })
     check("having changed only twice", rig.history == [.fileDrag(.files(2)), .collapsed])
+
+    for (speed, step) in [("held just below", 0.0), ("slowly", 1.0)] {
+        rig.move(0, 15); rig.move(0, 70)
+        rig.history = []
+        for i in 0..<60 { rig.move(0, 81 + CGFloat(Double(i) * step)); if step == 0 { wait(0.02) } }
+        check("a file \(speed == "slowly" ? "dragged out slowly" : speed) closes the pill once, with no flicker", soon { model.presentation == .collapsed } && rig.history == [.collapsed])
+        rig.move(0, 300)
+    }
 
     rig.move(0, 15); rig.move(0, 40)
     check("drops", rig.release())

@@ -53,6 +53,8 @@ private struct Emerging: ViewModifier {
 /// The small pill: the most urgent thing that is going on.
 struct CollapsedView: View {
     let model: IslandModel
+    // Everything `model.smallPill` depends on, or the pill would go on showing something old.
+    @ObservedObject var settings: Settings
     @ObservedObject var timer: CountdownTimer
     @ObservedObject var music: MusicController
     @ObservedObject var calendars: CalendarController
@@ -61,6 +63,7 @@ struct CollapsedView: View {
 
     init(model: IslandModel) {
         self.model = model
+        settings = model.settings
         (timer, music, calendars, claude, shelf) = (model.timer, model.music, model.calendars, model.claude, model.shelf)
     }
 
@@ -108,14 +111,18 @@ struct CollapsedView: View {
 
 struct ExpandedView: View {
     let model: IslandModel
+    // Everything `model.rows` depends on. The pill is resized to fit the rows, so they must change together.
     @ObservedObject var settings: Settings
     @ObservedObject var music: MusicController
     @ObservedObject var battery: BatteryMonitor
     @ObservedObject var calendars: CalendarController
+    @ObservedObject var claude: ClaudeMonitor
+    @ObservedObject var shelf: FileShelf
 
     init(model: IslandModel) {
         self.model = model
-        (settings, music, battery, calendars) = (model.settings, model.music, model.battery, model.calendars)
+        (settings, music, battery) = (model.settings, model.music, model.battery)
+        (calendars, claude, shelf) = (model.calendars, model.claude, model.shelf)
     }
 
     var body: some View {

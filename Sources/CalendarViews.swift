@@ -21,8 +21,9 @@ extension CalendarController {
     /// Never says there is nothing on when the truth is that we don't know.
     var emptyMessage: String {
         if linkAccess == .refused { return "Open Settings to unlock your calendars" }
-        if !feeds.isEmpty || !sources.contains(where: \.isOn) { return "No upcoming events" }
-        return problems.isEmpty ? "Loading calendars…" : "Couldn't load your calendars"
+        let hasAnyLoaded = sources.contains { $0.isOn && feeds[$0.id] != nil }
+        if hasTrouble { return hasAnyLoaded ? "Couldn't load some of your calendars" : "Couldn't load your calendars" }
+        return hasAnyLoaded || !sources.contains(where: \.isOn) ? "No upcoming events" : "Loading calendars…"
     }
 }
 

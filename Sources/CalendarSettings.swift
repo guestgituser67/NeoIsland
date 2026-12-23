@@ -72,6 +72,8 @@ struct CalendarSettings: View {
             Toggle("Show \(source.name)", isOn: binding(\.isOn)).toggleStyle(.switch).controlSize(.small)
             Button { calendars.remove(source.id) } label: { Image(systemName: "minus.circle.fill").foregroundStyle(.secondary) }
                 .buttonStyle(.borderless)
+                .disabled(calendars.linkAccess != .ready) // Its link couldn't be deleted yet.
+                .help(calendars.linkAccess == .ready ? "Remove this calendar" : "NeoIsland needs your Keychain to remove this calendar")
                 .accessibilityLabel("Remove \(source.name)")
         }
         .labelsHidden()

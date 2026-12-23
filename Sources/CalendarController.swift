@@ -67,7 +67,7 @@ final class CalendarController: ObservableObject {
         guard !isRunning else { return }
         isRunning = true
         for (name, action) in [(Notification.Name.NSSystemClockDidChange, { [weak self] in self?.tick() }),
-                               (.NSSystemTimeZoneDidChange, { [weak self] in self?.refresh() })] {
+                               (.NSSystemTimeZoneDidChange, { [weak self] in self?.timeZoneChanged() })] {
             observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in action() })
         }
         // Without calendars there is nothing to read, and no reason for macOS to ask anything.
@@ -159,8 +159,16 @@ final class CalendarController: ObservableObject {
     /// An event that is going on, if any, then the next one.
     var upcoming: [CalendarEvent] { agenda.upcoming(at: now) }
 
-    /// Whether there is nothing to show for a reason worth knowing.
-    var hasTrouble: Bool { linkAccess == .refused || (feeds.isEmpty && !problems.isEmpty) }
+    /// Whether some events may be missing because a calendar has never loaded.
+    var hasTrouble: Bool {
+        linkAccess == .refused || sources.contains { $0.isOn && problems[$0.id] != nil && feeds[$0.id] == nil }
+    }
+
+    /// Those of the events that are still about to begin, with any changes.
+    func stillDue(_ events: [CalendarEvent]) -> [CalendarEvent] {
+        let wanted = Set(events.flatMap(Self.keys))
+        return agenda.startingSoon(at: clock()).filter { !wanted.isDisjoint(with: Self.keys($0)) }
+    }
 
     /// The event to count down to in the small pill.
     var imminent: CalendarEvent? { agenda.startingSoon(at: now).first }
@@ -224,6 +232,12 @@ final class CalendarController: ObservableObject {
         rebuild()
     }
 
+    private func timeZoneChanged() {
+        feeds = feeds.mapValues { $0.moved(to: .current) } // At once, because there may be no internet.
+        rebuild()
+        refresh()
+    }
+
     private func scheduleRefresh(after delay: TimeInterval) {
         refreshTimer?.invalidate()
         refreshTimer = schedule(after: delay, tolerance: delay / 10) { [weak self] in self?.refresh() }
@@ -245,9 +259,14 @@ final class CalendarController: ObservableObject {
         }
 
         let soon = agenda.startingSoon(at: now)
-        let new = soon.filter { !announced.contains($0.id) }
-        announced = Set(soon.map(\.id))
+        let new = soon.filter { announced.isDisjoint(with: Self.keys($0)) }
+        announced = Set(soon.flatMap(Self.keys))
         if !new.isEmpty { onSoon?(new) }
+    }
+
+    /// A copy of an event in another calendar has another id, but the same name and start.
+    private static func keys(_ event: CalendarEvent) -> [String] {
+        [event.id, "\(event.title.lowercased()) \(event.start.timeIntervalSince1970)"]
     }
 
     private func schedule(after delay: TimeInterval, tolerance: TimeInterval, _ action: @escaping () -> Void) -> Timer {

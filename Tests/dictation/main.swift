@@ -145,6 +145,25 @@ do {
     check("an app that ignores the paste is noticed", insert {} == .pasteIgnored)
     check("then the text stays on the clipboard", clipboard.string(forType: .string) == "hello" && clipboard.pasteboardItems?.count == 1)
 
+    // A clipboard manager that ignores the markers and reads at once.
+    func insertWatched(length: Int?, pasteAfter: Double?) -> CopyReason? {
+        var field = field; field.length = length
+        let inserter = TextInserter(pasteboard: clipboard, mayPressKeys: { true }, readFocus: { field }, pressPaste: {
+            guard let pasteAfter else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + pasteAfter) { textView.string = clipboard.string(forType: .string) ?? ""; field.length = length.map { $0 + 5 } }
+        })
+        var result: CopyReason?
+        let reader = Timer(timeInterval: 0.02, repeats: false) { _ in _ = clipboard.string(forType: .string) }
+        RunLoop.main.add(reader, forMode: .common)
+        run { result = await inserter.insert("hello", startedIn: field) }
+        return result
+    }
+    fillClipboard(); textView.string = ""
+    check("a slow app still gets the words, not the old clipboard", insertWatched(length: 0, pasteAfter: 0.8) == nil && textView.string == "hello" && clipboardIsAsBefore)
+    fillClipboard()
+    check("an ignored paste is noticed although something else read the clipboard",
+          insertWatched(length: 0, pasteAfter: nil) == .pasteIgnored && clipboard.string(forType: .string) == "hello")
+
     var pressed = false
     fillClipboard()
     check("without permission it is copied", insert(allowed: false) { pressed = true } == .needsPermission && clipboard.string(forType: .string) == "hello")
@@ -230,8 +249,12 @@ final class FakeRecognizer: SpeechRecognizing {
         if let lastWords { onPart?(TranscriptPart(text: lastWords, isFinal: true)) }
         if finishTakesForever { await withCheckedContinuation { stuck = $0 } }
     }
+    var isSlowToCancel = false
+    private var cancelling: CheckedContinuation<Void, Never>?
+    func finishCancelling() { cancelling?.resume(); cancelling = nil }
     @MainActor func cancel() async {
         log.append("cancel")
+        if isSlowToCancel { isSlowToCancel = false; await withCheckedContinuation { cancelling = $0 } }
         stuck?.resume()
         stuck = nil
     }
@@ -359,6 +382,20 @@ do {
     let old = DictationSession(recognizer: nil, microphone: rig.microphone, inserter: rig.inserter)
     old.toggle(); rig.settle()
     check("older macOS", old.phase == .failed(.needsNewerMacOS))
+}
+
+// MARK: Cancelling while a failure is being tidied up
+do {
+    let rig = Rig()
+    rig.toggle()
+    rig.recognizer.isSlowToCancel = true
+    rig.microphone.onFailure?(); rig.settle()
+    rig.session.cancel(); rig.toggle()
+    check("starting again after a failure listens", rig.session.phase == .listening && rig.microphone.isOn)
+    rig.recognizer.finishCancelling(); rig.settle()
+    check("and the old failure doesn't disturb it", rig.session.phase == .listening && rig.microphone.isOn)
+    rig.session.cancel(); rig.settle()
+    check("Escape turns the microphone off", rig.session.isIdle && !rig.microphone.isOn)
 }
 
 // MARK: Escape and the shortcut

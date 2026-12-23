@@ -17,7 +17,7 @@ final class DictationController: ObservableObject {
     private var toggleKey: HotKey?
     /// Exists only during a dictation, so Escape works normally the rest of the time.
     private var escapeKey: HotKey?
-    private var sleepObserver: NSObjectProtocol?
+    private var observers: [(NotificationCenter, NSObjectProtocol)] = []
 
     init(session: DictationSession = .standard()) {
         self.session = session
@@ -37,10 +37,13 @@ final class DictationController: ObservableObject {
         guard shortcut != self.shortcut else { return }
         self.shortcut = shortcut
         registerShortcut()
-        if sleepObserver == nil {
-            sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
-                self?.session.cancel()
-            }
+        guard observers.isEmpty else { return }
+        // Whenever the pill goes out of sight: sleep, a dark display, another user, or the lock screen.
+        let workspace = NSWorkspace.shared.notificationCenter
+        for (center, name) in [(workspace, NSWorkspace.willSleepNotification), (workspace, NSWorkspace.screensDidSleepNotification),
+                               (workspace, NSWorkspace.sessionDidResignActiveNotification),
+                               (DistributedNotificationCenter.default(), Notification.Name("com.apple.screenIsLocked"))] {
+            observers.append((center, center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.session.cancel() }))
         }
     }
 
@@ -48,8 +51,8 @@ final class DictationController: ObservableObject {
         session.cancel()
         shortcut = nil
         registerShortcut()
-        if let sleepObserver { NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver) }
-        sleepObserver = nil
+        observers.forEach { $0.0.removeObserver($0.1) }
+        observers = []
     }
 
     private func registerShortcut() {

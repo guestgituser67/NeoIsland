@@ -9,6 +9,8 @@ struct FocusedField: Equatable {
     var kind: Kind
     /// Tells two fields in the same app apart.
     var id: AnyHashable?
+    /// How much text is in it, if the app says.
+    var length: Int?
 }
 
 /// Why dictated text was copied instead of inserted.
@@ -58,12 +60,17 @@ final class TextInserter: TextInserting {
 
     @MainActor func insert(_ text: String, startedIn start: FocusedField) async -> CopyReason? {
         await Keyboard.modifiersReleased()
-        if let reason = Self.obstacle(mayPressKeys: mayPressKeys(), start: start, now: readFocus()) { return copy(text, reason) }
+        let field = readFocus()
+        if let reason = Self.obstacle(mayPressKeys: mayPressKeys(), start: start, now: field) { return copy(text, reason) }
         guard let loan = ClipboardLoan(text, on: pasteboard) else { return copy(text, .clipboardUnreadable) }
+        // Some clipboard managers look at once. Then a read says nothing about the paste.
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        let wasReadByOthers = loan.wasRead
         pressPaste()
         let deadline = Date(timeIntervalSinceNow: Self.pasteTimeout)
-        while !loan.wasRead, Date() < deadline { try? await Task.sleep(nanoseconds: 20_000_000) }
+        while !loan.wasRead || wasReadByOthers, Date() < deadline { try? await Task.sleep(nanoseconds: 20_000_000) }
         guard loan.wasRead else { return copy(text, .pasteIgnored) }
+        if wasReadByOthers, let before = field.length, readFocus().length == before { return copy(text, .pasteIgnored) }
         try? await Task.sleep(nanoseconds: UInt64(Self.holdAfterRead * 1e9))
         loan.giveBack()
         return nil
@@ -104,7 +111,7 @@ enum Focus {
         } else {
             kind = .unknown
         }
-        return FocusedField(pid: pid, kind: kind, id: AnyHashable(element))
+        return FocusedField(pid: pid, kind: kind, id: AnyHashable(element), length: attribute(element, kAXNumberOfCharactersAttribute) as? Int)
     }
 
     private static func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {

@@ -68,14 +68,14 @@ Claude Code can run a small command at certain moments, called a hook. NeoIsland
 To set it up, the `hooks` in `Resources/claude-settings-hooks.json` have to be added to `~/.claude/settings.json`. If that file already has hooks, add these beside them; don't replace them. To remove the feature, take those entries out again. It covers Claude Code in the terminal, in editors and in the Claude app on this Mac, but not cloud sessions.
 
 - **Private:** the hook notes one word, such as `working`, with Claude Code's process number and the session's random id. It never stores or shows your prompts, code or folder names, and nothing leaves this Mac.
-- **Never in the way:** the hooks run in the background, print nothing, and do nothing at all when the feature is off or NeoIsland is gone.
+- **Never in the way:** the hooks run in the background and print nothing. While NeoIsland is closed they still leave their one-word notes, so the pill is right when you open it again. Switch Claude Code off in Settings and they do nothing at all; do that before you delete the app.
 - **Known limit:** Claude Code doesn't announce that you approved something. If you allow a long command, the pill says "Your turn" until that command ends.
 
 "Finished" goes away after five minutes, or when you send the next message.
 
 ## File shelf
 
-The shelf remembers where your files are. It never moves, changes, copies or deletes them, and taking a file off the shelf, or pressing Clear, only makes the shelf forget it. If you rename or move a file, the shelf finds it again. A file that was deleted, or is on a disk that isn't connected, is dimmed.
+The shelf remembers where your files are. It never moves, changes, copies or deletes them, and taking a file off the shelf, or pressing Clear, only makes the shelf forget it. If you rename or move a file, the shelf finds it again the next time you open the pill. (If you give another file the old name before that, the shelf takes that one instead.) A file that was deleted, or is on a disk that isn't connected, is dimmed.
 
 Files stay on the shelf after you drag them out, until you take them off with the small cross or Clear.
 
@@ -162,7 +162,7 @@ Song details come from Music's and Spotify's AppleScript interfaces. The apps al
 
 **Calendar**
 - [ ] Add your calendar's secret iCal link: the next event and its countdown are right.
-- [ ] Click the event: Google Calendar opens at that event, in its web app if you have one.
+- [ ] Click the event: Google Calendar opens at that event, in its web app if you have one. (A web app made with Chrome can only be brought to the front.)
 - [ ] Ten minutes before an event with a video call, a pop-up appears and Join opens the call.
 - [ ] Turn Wi-Fi off and press Refresh Now: the events stay, and Settings says you're offline.
 - [ ] An invitation you declined, and a cancelled meeting, don't show.
@@ -173,6 +173,7 @@ Song details come from Music's and Spotify's AppleScript interfaces. The apps al
 - [ ] Try it in Notes, in your browser and in Terminal. Your cursor stays where it was.
 - [ ] Copy something first, dictate, then press Command-V: what you copied is still there.
 - [ ] Try it in a password field: nothing is typed.
+- [ ] Start dictating and lock the screen: when you unlock, it has stopped.
 - [ ] Escape cancels, and the orange microphone dot in the menu bar goes away when you finish.
 
 **Claude Code** (after adding the hooks)

@@ -74,7 +74,7 @@ struct CalendarAgenda: Equatable {
 
 /// How events are described in words.
 enum CalendarText {
-    /// `In 23 min`, `In 2 h 5 min`, `Tomorrow, 9:00 AM` or `Now, until 3:30 PM`.
+    /// `In 23 min`, `In 2 h 5 min`, `Tomorrow, 9:00 AM`, `Now, until 3:30 PM` or `Now, until Wed 5:00 PM`.
     static func when(_ event: CalendarEvent, now: Date, calendar: Calendar = .current, locale: Locale = .current) -> String {
         func format(_ date: Date, _ template: String) -> String {
             let formatter = DateFormatter()
@@ -88,7 +88,10 @@ enum CalendarText {
         let day = isToday ? "Today" : days == 1 ? "Tomorrow" : format(event.start, days < 7 ? "EEEE" : "EEEMMMd")
 
         if event.isAllDay { return "\(day), all day" }
-        if event.start <= now { return "Now, until \(time(event.end))" }
+        if event.start <= now {
+            let endsToday = calendar.isDate(event.end.addingTimeInterval(-1), inSameDayAs: now) // Midnight belongs to today.
+            return "Now, until \(endsToday ? "" : format(event.end, "EEE") + " ")\(time(event.end))"
+        }
         guard event.start.timeIntervalSince(now) < 86_400 else { return "\(day), \(time(event.start))" }
         return "In \(countdown(to: event.start, now: now)) · \(time(event.start))"
     }

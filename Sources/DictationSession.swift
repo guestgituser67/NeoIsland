@@ -143,6 +143,7 @@ final class DictationSession: ObservableObject {
     @MainActor private func fail(_ problem: DictationProblem) async {
         microphone.stop()
         await recognizer?.cancel()
+        guard !Task.isCancelled else { return } // Cancelled meanwhile, perhaps to start again.
         clear()
         await show(.failed(problem))
     }
