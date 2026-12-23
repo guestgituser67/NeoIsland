@@ -65,7 +65,7 @@ You can change the shortcut in Settings. If another app uses the same one, choos
 
 Claude Code can run a small command at certain moments, called a hook. NeoIsland uses hooks to learn that Claude is working, has finished or needs you.
 
-To set it up, the `hooks` in `Resources/claude-settings-hooks.json` have to be added to `~/.claude/settings.json`. If that file already has hooks, add these beside them; don't replace them. To remove the feature, take those entries out again. It covers Claude Code in the terminal, in editors and in the Claude app on this Mac, but not cloud sessions.
+To set it up, the `hooks` in `Resources/claude-settings-hooks.json` have to be added to `~/.claude/settings.json`. If that file already has hooks, add these beside them; don't replace them. To remove them again, run `~/NeoIsland/remove-claude-hooks.sh`, which leaves any other hooks and settings alone. It covers Claude Code in the terminal, in editors and in the Claude app on this Mac, but not cloud sessions.
 
 - **Private:** the hook notes one word, such as `working`, with Claude Code's process number and the session's random id. It never stores or shows your prompts, code or folder names, and nothing leaves this Mac.
 - **Never in the way:** the hooks run in the background and print nothing. While NeoIsland is closed they still leave their one-word notes, so the pill is right when you open it again. Switch Claude Code off in Settings and they do nothing at all; do that before you delete the app.
