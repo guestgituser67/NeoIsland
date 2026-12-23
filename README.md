@@ -91,7 +91,15 @@ The small pill shows the most urgent one, in this order: a timer or event in its
 
 macOS recognises an app by its signature. By default this app is signed without a certificate, so every rebuild looks like a new app, and permissions such as Microphone and Accessibility have to be given again. If Accessibility looks switched on but doesn't work, remove NeoIsland from that list with the − button and allow it again.
 
-`build.sh` uses a certificate named **NeoIsland Local Signing** if your Keychain has one, which avoids this.
+`build.sh` avoids this by signing with a certificate named **NeoIsland Local Signing** if your login Keychain has one. It was made on this Mac, is valid until December 2036, and is used for nothing else. If macOS asks whether `codesign` may use it, choose **Always Allow**. Don't export or share it: an app signed with it could pass as NeoIsland and use its permissions.
+
+macOS may still ask about saved calendar links after a rebuild, because the Keychain checks more than the signature.
+
+To remove the certificate and go back to signing without one:
+
+```bash
+security delete-identity -c "NeoIsland Local Signing" ~/Library/Keychains/login.keychain-db
+```
 
 ## Good to know
 
