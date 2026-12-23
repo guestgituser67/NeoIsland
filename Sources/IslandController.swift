@@ -18,6 +18,9 @@ final class IslandController {
     private var isHovering = false
     private var batteryPopup: BatteryEvent?
     private var popupDismissal: DispatchWorkItem?
+    /// Set after dismissing the alarm, so the pill closes even though the mouse is on it.
+    private var ignoreHoverUntilMouseLeaves = false
+    private let alarm = Alarm()
     private var isShown = false
     private var mouseMonitor: Any?
     private var safetyTimer: Timer?
@@ -63,11 +66,13 @@ final class IslandController {
         ws.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             self?.layoutChanged()
             self?.model.battery.refresh()
+            self?.model.timer.tick()
         }
         layoutChanged()
 
         model.battery.onEvent = { [weak self] in self?.showBatteryPopup($0) }
         model.battery.start()
+        model.timer.onChange = { [weak self] in self?.timerChanged() }
     }
 
     // MARK: Position and visibility
@@ -151,7 +156,8 @@ final class IslandController {
     private func mouseChanged() {
         guard isShown else { return }
         let p = NSEvent.mouseLocation
-        let onPill = geometry.contains(p, model.size)
+        if ignoreHoverUntilMouseLeaves, !geometry.isNear(p, model.size) { ignoreHoverUntilMouseLeaves = false }
+        let onPill = geometry.contains(p, model.size) && !ignoreHoverUntilMouseLeaves
 
         if onPill {
             pendingCollapse?.cancel()
@@ -203,7 +209,8 @@ final class IslandController {
     // MARK: State
 
     private func showBatteryPopup(_ event: BatteryEvent) {
-        guard isShown, !isHovering else { return } // Already open: the level is on show.
+        // Already open: the level is on show, or the alarm matters more.
+        guard isShown, !isHovering, model.timer.phase != .finished else { return }
         popupDismissal?.cancel()
         batteryPopup = event
         render(animated: true)
@@ -215,7 +222,21 @@ final class IslandController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: work)
     }
 
+    private func timerChanged() {
+        if model.timer.phase == .finished {
+            alarm.start()
+        } else {
+            alarm.stop()
+            if model.presentation == .timerDone {
+                isHovering = false
+                ignoreHoverUntilMouseLeaves = true
+            }
+        }
+        render(animated: true)
+    }
+
     private var currentPresentation: Presentation {
+        if model.timer.phase == .finished { return .timerDone } // Stays until dismissed.
         if isHovering { return .expanded }
         if let batteryPopup { return .battery(batteryPopup) }
         return .collapsed

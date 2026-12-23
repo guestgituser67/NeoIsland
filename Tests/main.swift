@@ -57,6 +57,83 @@ do {
     print("INFO battery now:", BatteryMonitor.read().map { "\($0)" } ?? "none")
 }
 
+// MARK: Timer
+do {
+    var clock: TimeInterval = 1000
+    let t = CountdownTimer(now: { clock })
+    t.start(minutes: 5)
+    check("timer starts at 5:00", t.phase == .running && CountdownTimer.format(t.secondsLeft) == "5:00")
+    clock += 60.5; t.tick()
+    check("counts down", t.secondsLeft == 240)
+    t.pause(); clock += 500; t.tick()
+    check("pause holds the time", t.phase == .paused && t.secondsLeft == 240)
+    t.resume()
+    check("resume carries on", t.phase == .running && t.secondsLeft == 240)
+    clock += 3600; t.tick()
+    check("finishes after sleeping past the end", t.phase == .finished && t.secondsLeft == 0)
+    t.cancel()
+    check("dismiss returns to idle", t.phase == .idle)
+    t.start(minutes: 25); t.cancel(); clock += 9999; t.tick()
+    check("cancelled timer never fires", t.phase == .idle)
+    check("formats hours", CountdownTimer.format(3725) == "1:02:05")
+    check("custom steps up", [1, 9, 10, 55, 60, 180].map { CountdownTimer.step($0, up: true) } == [2, 10, 15, 60, 70, 180])
+    check("custom steps down", [1, 2, 10, 15, 60, 70].map { CountdownTimer.step($0, up: false) } == [1, 1, 9, 10, 55, 60])
+
+    // Real clock: start with 2 s left and make sure it ends on time by itself.
+    var offset: TimeInterval = 0
+    let real = CountdownTimer(now: { CountdownTimer.continuousTime() + offset })
+    real.start(minutes: 1)
+    offset = 58; real.tick()
+    let began = Date()
+    while real.phase == .running, Date().timeIntervalSince(began) < 4 { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+    let took = Date().timeIntervalSince(began)
+    check("real countdown ends on time (\(String(format: "%.2f", took)) s for 2 s)", real.phase == .finished && abs(took - 2) < 0.15)
+}
+
+// MARK: Clicking
+/// Sends real mouse events to the real, never-focused panel, placed off screen.
+final class ClickRig {
+    let model: IslandModel
+    let panel = IslandPanel()
+    init(_ model: IslandModel) {
+        self.model = model
+        panel.setFrame(CGRect(x: -3000, y: -3000, width: 480, height: 260), display: false)
+        let host = IslandHostingView(rootView: IslandView(model: model))
+        host.sizingOptions = []
+        panel.contentView = host
+        panel.orderFrontRegardless()
+    }
+    /// x from the pill's left edge, y from its top edge.
+    func click(_ presentation: Presentation, x: CGFloat, y: CGFloat) {
+        model.presentation = presentation
+        model.size = model.size(for: presentation)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+        let p = CGPoint(x: 240 - model.size.width / 2 + x, y: 260 - model.topInset - y)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                       windowNumber: panel.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+            // Queue the event instead of sending it directly, because SwiftUI tracks the press in a loop.
+            NSApp.postEvent(e, atStart: false)
+        }
+        let end = Date().addingTimeInterval(0.25)
+        while let e = NSApp.nextEvent(matching: .any, until: end, inMode: .default, dequeue: true) { NSApp.sendEvent(e) }
+    }
+}
+do {
+    let model = IslandModel()
+    let rig = ClickRig(model)
+    let row = model.size(for: .expanded).height - 32
+    rig.click(.expanded, x: 38, y: row)
+    check("clicking 5m starts it", model.timer.phase == .running && model.timer.minutes == 5)
+    rig.click(.expanded, x: 125, y: row)
+    check("clicking pause pauses", model.timer.phase == .paused)
+    rig.click(.expanded, x: 125, y: row)
+    check("clicking again resumes", model.timer.phase == .running)
+    rig.click(.expanded, x: 161, y: row)
+    check("clicking x cancels", model.timer.phase == .idle)
+    check("panel never became key", !rig.panel.isKeyWindow && !NSApp.isActive)
+}
+
 // MARK: Snapshots
 /// Draws a state exactly as the app does, over a grey background so the black shape shows.
 func snapshot(_ name: String, _ model: IslandModel, _ presentation: Presentation) {
@@ -78,6 +155,10 @@ if CommandLine.arguments.count > 1 {
     model.battery.start()
     snapshot("collapsed", model, .collapsed)
     snapshot("expanded", model, .expanded)
+    model.timer.start(minutes: 25)
+    snapshot("collapsed-timer", model, .collapsed)
+    snapshot("expanded-timer", model, .expanded)
+    snapshot("timer-done", model, .timerDone)
     snapshot("battery-unplugged", model, .battery(.unplugged))
 }
 

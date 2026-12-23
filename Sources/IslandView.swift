@@ -21,13 +21,30 @@ struct IslandView: View {
         let target = model.size(for: model.presentation)
         Group {
             switch model.presentation {
-            case .collapsed: Color.clear
+            case .collapsed: CollapsedView(timer: model.timer)
             case .expanded: ExpandedView(model: model, battery: model.battery)
+            case .timerDone: TimerDoneView(timer: model.timer)
             case .battery(let event): BatteryPopupView(event: event, battery: model.battery)
             }
         }
         .frame(width: target.width, height: target.height)
         .transition(.opacity)
+    }
+}
+
+struct CollapsedView: View {
+    @ObservedObject var timer: CountdownTimer
+
+    var body: some View {
+        HStack {
+            if timer.isActive {
+                Image(systemName: timer.phase == .paused ? "pause.fill" : "timer").foregroundStyle(.orange)
+                Spacer()
+                Text(CountdownTimer.format(timer.secondsLeft)).monospacedDigit().foregroundStyle(.white)
+            }
+        }
+        .font(.system(size: 12, weight: .semibold))
+        .padding(.horizontal, 12)
     }
 }
 
@@ -37,10 +54,10 @@ struct ExpandedView: View {
 
     var body: some View {
         HStack {
-            Text("NeoIsland").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+            TimerRow(timer: model.timer)
             Spacer()
             if let state = battery.state { BatteryLabel(state: state) }
         }
-        .padding(.horizontal, 24)
+        .padding(.horizontal, 20)
     }
 }
