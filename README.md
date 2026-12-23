@@ -22,7 +22,8 @@ To quit, click the capsule icon in the menu bar and choose **Quit NeoIsland**. *
 - **Calendar:** your next event with a countdown, a pop-up ten minutes before, and a Join button for Zoom, Meet and Teams calls. Click an event to open it in Google Calendar.
 - **Dictation:** press the microphone button or Control-Option-D, talk, and press it again. The words appear in the pill as you speak, then go in where your cursor was. Escape cancels.
 - **Claude Code:** shows when Claude is working, has finished, or is waiting for you.
-- **Settings:** pill width, distance from the top, each feature on or off, hide in full screen, launch at login.
+- **File shelf:** drag files onto the pill to keep them handy. Open the pill to drag them out again, one at a time or all together, or send them with AirDrop.
+- **Settings:** pill width, distance from the top, each feature on or off, your calendars, the dictation shortcut, hide in full screen, launch at login.
 
 ## Connecting music (once per app)
 
@@ -72,6 +73,20 @@ To set it up, the `hooks` in `Resources/claude-settings-hooks.json` have to be a
 
 "Finished" goes away after five minutes, or when you send the next message.
 
+## File shelf
+
+The shelf remembers where your files are. It never moves, changes, copies or deletes them, and taking a file off the shelf, or pressing Clear, only makes the shelf forget it. If you rename or move a file, the shelf finds it again. A file that was deleted, or is on a disk that isn't connected, is dimmed.
+
+Files stay on the shelf after you drag them out, until you take them off with the small cross or Clear.
+
+Pictures dragged straight from Photos, Mail or a web page often aren't files yet, so the shelf can't remember them. Save them to a folder first.
+
+Pressing AirDrop makes NeoIsland the active app for a moment, because macOS needs that to show its AirDrop window. Afterwards you are back where you were.
+
+## When several things happen at once
+
+The small pill shows the most urgent one, in this order: a timer or event in its last two minutes, Claude waiting for you, an event in the next ten minutes or a running timer (whichever ends first), Claude working or finished, a paused timer, music, files on the shelf. Open the pill to see the rest. While you dictate, the pill shows only that, so you always know the microphone is on.
+
 ## Keeping permissions after a rebuild
 
 macOS recognises an app by its signature. By default this app is signed without a certificate, so every rebuild looks like a new app, and permissions such as Microphone and Accessibility have to be given again. If Accessibility looks switched on but doesn't work, remove NeoIsland from that list with the − button and allow it again.
@@ -94,7 +109,7 @@ macOS recognises an app by its signature. By default this app is signed without 
 ~/NeoIsland/test.sh
 ```
 
-This takes a few seconds, briefly shows a second pill, and rings once. It also saves a picture of every state in `build/snapshots`.
+This takes about 20 seconds, briefly shows a second pill, and rings once. It also saves a picture of every state in `build/snapshots`.
 
 `Tests/live_hover.swift` checks hovering and click-through on the running app. It moves your pointer for about ten seconds, so it isn't part of `test.sh`:
 
@@ -114,8 +129,9 @@ cd ~/NeoIsland && swiftc Tests/live_hover.swift -o build/live_hover && build/liv
 | `DictationController`, `DictationSession`, `SpeechRecognizer`, `Microphone`, `Transcript` | Dictation, from microphone to words |
 | `TextInserter`, `Clipboard`, `Shortcut` | Putting the words where the cursor is, and the global shortcut |
 | `ClaudeMonitor`, `ClaudeStatus`, `Resources/claude-hook.sh` | Claude Code's status |
+| `FileShelf`, `ShelfDrop`, `ShelfDragSource`, `AirDrop` | The file shelf |
 | `Popups`, `IslandPlan` | What matters most when several things happen at once |
-| `BatteryViews`, `TimerViews`, `MusicViews`, `CalendarViews`, `DictationViews`, `ClaudeViews` | How the features look |
+| `BatteryViews`, `TimerViews`, `MusicViews`, `CalendarViews`, `DictationViews`, `ClaudeViews`, `ShelfViews` | How the features look |
 | `Settings`, `SettingsWindow` | Saved choices and the Settings window |
 
 The code avoids SwiftUI's `@State`, because in the macOS 27 SDK it needs a compiler plugin that comes only with Xcode. State lives in `ObservableObject` classes instead.
@@ -163,6 +179,13 @@ Song details come from Music's and Spotify's AppleScript interfaces. The apps al
 - [ ] Send Claude a message: the pill says Working, then Finished.
 - [ ] When Claude asks for permission or asks you a question, the pill says Your turn.
 - [ ] Quit NeoIsland and use Claude Code: nothing changes there.
+
+**File shelf** (use files you don't mind losing the first time)
+- [ ] Drag a file from Finder onto the pill: it opens and takes the file. The original is still in its folder.
+- [ ] Drag it from the pill to the desktop: a copy appears there, and the original hasn't moved.
+- [ ] Drag it from the pill to the Trash in the Dock: nothing happens to it.
+- [ ] Rename the original, open the pill: the shelf has the new name.
+- [ ] Press the AirDrop button: macOS's AirDrop window opens.
 
 **Settings**
 - [ ] Both sliders move the pill as you drag, and each feature switch works.

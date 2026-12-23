@@ -37,6 +37,10 @@ final class IslandController {
     private var safetyTimer: Timer?
     private var pendingCollapse: DispatchWorkItem?
 
+    /// What a file dragged over the pill is.
+    private var fileDrag: FileDrag?
+    private var fileDragEnd: DispatchWorkItem?
+
     private static let maxContentHeight: CGFloat = 300
     private static let overshootMargin: CGFloat = 40
 
@@ -54,8 +58,7 @@ final class IslandController {
     }
 
     func start() {
-        let tracking = MouseTrackingView()
-        tracking.onMouse = { [weak self] in self?.mouseChanged() }
+        let tracking = makeSensingView()
         let host = IslandHostingView(rootView: IslandView(model: model))
         host.sizingOptions = []
         host.frame = tracking.bounds
@@ -64,9 +67,7 @@ final class IslandController {
         panel.contentView = tracking
         panel.ignoresMouseEvents = true
 
-        let sensorView = MouseTrackingView()
-        sensorView.onMouse = { [weak self] in self?.mouseChanged() }
-        sensor.contentView = sensorView
+        sensor.contentView = makeSensingView()
         // Setting this explicitly makes a see-through window receive the mouse.
         sensor.ignoresMouseEvents = false
 
@@ -91,14 +92,30 @@ final class IslandController {
         model.calendars.onOpen = { [weak self] in self?.close() }
         model.dictation.canShow = { [weak self] in self?.builtInScreen != nil }
         model.dictation.onChange = { [weak self] in self?.dictationChanged() }
+        model.onDragOut = { [weak self] in self?.mouseChanged() }
         // Rows come and go, so the pill may need a new size.
-        contentWatcher = Publishers.Merge3(model.music.objectWillChange, model.calendars.objectWillChange, model.claude.objectWillChange)
+        contentWatcher = Publishers.Merge4(model.music.objectWillChange, model.calendars.objectWillChange, model.claude.objectWillChange, model.shelf.objectWillChange)
             .receive(on: DispatchQueue.main).sink { [weak self] in self?.render(animated: true) }
 
         applySettings()
+        model.shelf.refresh()
         recheckFullScreen(spaceChanged: true)
         // objectWillChange arrives just before the change, so act on the next turn of the run loop.
         settingsWatcher = settings.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] in self?.applySettings() }
+    }
+
+    /// Both windows notice the mouse and dragged files, because a drag arrives over the small one
+    /// and carries on over the large one.
+    private func makeSensingView() -> ShelfDropView {
+        let view = ShelfDropView()
+        view.onMouse = { [weak self] in self?.mouseChanged() }
+        view.onFileDrag = { [weak self] in self?.fileDragChanged($0) }
+        view.acceptsDrop = { [weak self] point in
+            guard let self, case .fileDrag = self.model.presentation else { return false }
+            return self.geometry.contains(point, self.model.size)
+        }
+        view.onDrop = { [weak self] in self?.model.shelf.add($0) }
+        return view
     }
 
     private func didWake() {
@@ -112,6 +129,7 @@ final class IslandController {
         finishedAsleep = false
         model.music.refresh(after: 1)
         model.calendars.wake()
+        model.shelf.refresh()
     }
 
     private func applySettings() {
@@ -121,6 +139,7 @@ final class IslandController {
         settings.showsDictation ? model.dictation.start(shortcut: settings.dictationShortcut) : model.dictation.stop()
         settings.showsClaude ? model.claude.start() : model.claude.stop()
         if !settings.showsTimer { model.timer.cancel() }
+        for window in [panel, sensor] { (window.contentView as? ShelfDropView)?.isOn = settings.showsShelf }
         if let popup = popups.current, !isStillTrue(popup) { popups.finishCurrent() }
 
         updateWindowBehavior()
@@ -284,12 +303,34 @@ final class IslandController {
         }
     }
 
+    /// A drag is followed exactly like the mouse; it only changes what the open pill shows.
+    private func fileDragChanged(_ drag: FileDrag?) {
+        fileDragEnd?.cancel()
+        if let drag {
+            fileDrag = drag
+        } else {
+            // Leaving one window may only mean the other has taken over. If the drag has left the
+            // pill, it closes first, so it never flashes its usual contents on the way.
+            let work = DispatchWorkItem { [weak self] in
+                self?.fileDrag = nil
+                self?.render(animated: true)
+            }
+            fileDragEnd = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
+        }
+        mouseChanged()
+        render(animated: true)
+    }
+
     private func setHovering(_ hovering: Bool) {
         guard hovering != isHovering else { return }
         isHovering = hovering
         if hovering {
             if popups.current?.hasButton != true { popups.clear() }
             model.music.pillOpened()
+            model.shelf.refresh()
+        } else {
+            fileDrag = nil
         }
         render(animated: true)
     }
@@ -360,6 +401,7 @@ final class IslandController {
         if model.dictation.session.isActive { return .dictating }
         if model.timer.phase == .finished { return .timerDone } // Stays until dismissed.
         if let message = DictationMessage(model.dictation.session.phase) { return .dictationMessage(message) }
+        if isHovering, let fileDrag { return .fileDrag(fileDrag) }
         if let popup = popups.current, !isHovering || popup.hasButton { return .popup(popup) }
         if isHovering { return .expanded }
         return .collapsed

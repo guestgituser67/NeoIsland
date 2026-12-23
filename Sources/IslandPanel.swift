@@ -14,6 +14,7 @@ final class IslandPanel: NSPanel {
         isReleasedWhenClosed = false
         animationBehavior = .none
         isExcludedFromWindowsMenu = true
+        allowsToolTipsWhenApplicationIsInactive = true // It nearly always is.
     }
 
     override var canBecomeKey: Bool { false }
@@ -23,7 +24,7 @@ final class IslandPanel: NSPanel {
 }
 
 /// Reports mouse movement over its window, even while other apps are active.
-final class MouseTrackingView: NSView {
+class MouseTrackingView: NSView {
     var onMouse: (() -> Void)?
 
     override func updateTrackingAreas() {

@@ -1,3 +1,4 @@
+@testable import NeoIslandCore
 import AppKit
 import Security
 

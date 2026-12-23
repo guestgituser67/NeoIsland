@@ -5,6 +5,7 @@ enum Presentation: Equatable {
     case expanded
     case popup(Popup)
     case timerDone
+    case fileDrag(FileDrag)
     case dictating
     case dictationMessage(DictationMessage)
 }
@@ -22,6 +23,10 @@ final class IslandModel: ObservableObject {
     let calendars: CalendarController
     let dictation: DictationController
     let claude: ClaudeMonitor
+    let shelf: FileShelf
+    let airDrop = AirDrop()
+    /// Called while a file is dragged out, because the island gets no mouse events meanwhile.
+    var onDragOut: () -> Void = {}
 
     static let expandedWidth: CGFloat = 400
 
@@ -32,6 +37,7 @@ final class IslandModel: ObservableObject {
         self.calendars = calendars
         self.dictation = dictation
         self.claude = claude
+        shelf = FileShelf(defaults: settings.defaults)
         size = Self.collapsedSize(width: settings.pillWidth)
         topInset = settings.topInset
     }
@@ -44,6 +50,7 @@ final class IslandModel: ObservableObject {
         if settings.showsMusic, music.hasSomethingToShow { rows.append(.music) }
         if hasCalendars, !calendars.upcoming.isEmpty || calendars.hasTrouble { rows.append(.events(max(calendars.upcoming.count, 1))) }
         if claude.status.mostUrgent != nil { rows.append(.claude) }
+        if settings.showsShelf, !shelf.items.isEmpty { rows.append(.shelf) }
         // "No upcoming events" or "No music playing" only earns its place when there is nothing better.
         if rows.isEmpty {
             if hasCalendars { rows.append(.events(1)) } else if settings.showsMusic { rows.append(.music) }
@@ -58,7 +65,8 @@ final class IslandModel: ObservableObject {
             secondsOnTimer: timer.phase == .running ? TimeInterval(timer.secondsLeft) : nil,
             isTimerPaused: timer.phase == .paused,
             claude: claude.status.mostUrgent,
-            isMusicPlaying: music.playingTrack != nil))
+            isMusicPlaying: music.playingTrack != nil,
+            fileCount: settings.showsShelf ? shelf.urls.count : 0))
     }
 
     static func collapsedSize(width: CGFloat) -> PillSize {
@@ -74,6 +82,7 @@ final class IslandModel: ObservableObject {
         case .popup(.battery): return PillSize(width: 260, height: 40, radius: 20)
         case .popup(.calendar): return PillSize(width: 340, height: 52, radius: 26)
         case .timerDone: return PillSize(width: 300, height: 52, radius: 26)
+        case .fileDrag: return PillSize(width: Self.expandedWidth, height: 76, radius: 30)
         case .dictating: return PillSize(width: 360, height: 88, radius: 30)
         case .dictationMessage: return PillSize(width: 320, height: 52, radius: 26)
         }

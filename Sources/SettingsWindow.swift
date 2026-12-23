@@ -32,6 +32,7 @@ struct SettingsView: View {
                 Toggle("Calendar", isOn: $settings.showsCalendar)
                 Toggle("Dictation", isOn: $settings.showsDictation)
                 Toggle("Claude Code", isOn: $settings.showsClaude)
+                Toggle("File shelf", isOn: $settings.showsShelf)
             }
             if settings.showsCalendar { CalendarSettings(calendars: model.calendars) }
             if settings.showsDictation {

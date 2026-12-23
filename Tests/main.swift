@@ -1,5 +1,8 @@
+@testable import NeoIslandCore
 import AppKit
 import SwiftUI
+
+typealias Settings = NeoIslandCore.Settings // SwiftUI has one too.
 
 var failures = 0
 func check(_ name: String, _ ok: Bool) {
@@ -122,9 +125,10 @@ if group == "logic" {
 
 // MARK: What the small pill shows
 if group == "logic" {
-    func pill(event: Double? = nil, timer: Double? = nil, paused: Bool = false, claude: ClaudeState? = nil, music: Bool = false) -> SmallPill {
-        SmallPill.choose(IslandActivity(secondsToEvent: event, secondsOnTimer: timer, isTimerPaused: paused, claude: claude, isMusicPlaying: music))
+    func pill(event: Double? = nil, timer: Double? = nil, paused: Bool = false, claude: ClaudeState? = nil, music: Bool = false, files: Int = 0) -> SmallPill {
+        SmallPill.choose(IslandActivity(secondsToEvent: event, secondsOnTimer: timer, isTimerPaused: paused, claude: claude, isMusicPlaying: music, fileCount: files))
     }
+    check("files on the shelf come last", pill(files: 3) == .files(3) && pill(music: true, files: 3) == .music)
     check("Claude waiting beats a timer and a near event", pill(event: 500, timer: 900, claude: .waiting, music: true) == .claude(.waiting))
     check("but not one in its last two minutes", pill(event: 120, claude: .waiting) == .event && pill(event: 500, timer: 119, claude: .waiting) == .timer)
     check("countdowns beat Claude working or finished", pill(timer: 900, claude: .working) == .timer && pill(event: 500, claude: .finished) == .event)
@@ -139,7 +143,7 @@ if group == "logic" {
 if group == "logic" {
     let fresh = Settings(defaults: MemoryDefaults())
     check("defaults", fresh.pillWidth == 180 && fresh.topInset == 2 && fresh.showsMusic && fresh.showsBattery && fresh.showsTimer
-        && fresh.showsCalendar && fresh.showsDictation && fresh.showsClaude && fresh.dictationShortcut == .standard && fresh.hidesInFullScreen)
+        && fresh.showsCalendar && fresh.showsDictation && fresh.showsClaude && fresh.showsShelf && fresh.dictationShortcut == .standard && fresh.hidesInFullScreen)
     let s = testSettings()
     s.dictationShortcut = Shortcut(keyCode: 2, modifiers: 4096)
     check("the shortcut is saved", testSettings().dictationShortcut == Shortcut(keyCode: 2, modifiers: 4096))
@@ -665,7 +669,19 @@ if group == "snapshots" {
     }
     day.claude.start()
     say(["waiting", "working", "working"])
-    snapshot("claude-everything", day, .expanded)
+    let paper = claudeFolder.appending(path: "Papers")
+    try! FileManager.default.createDirectory(at: paper, withIntermediateDirectories: true)
+    let files = ["Invoice.pdf", "Holiday photo.png", "Notes.txt"].map { paper.appending(path: $0) }
+    files.forEach { try! Data().write(to: $0) }
+    day.shelf.add(files)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+    snapshot("everything", day, .expanded)
+    check("everything at once fits its window", day.size(for: .expanded).height <= 300)
+    snapshot("shelf-drag", day, .fileDrag(.files(1)))
+    snapshot("shelf-unsaved", day, .fileDrag(.unsaved))
+    try! FileManager.default.removeItem(at: files[2])
+    day.shelf.refresh()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.3))
     day.music.status = .noAppOpen
     load([])
     snapshot("claude-waiting-small", day, .collapsed)
@@ -676,6 +692,9 @@ if group == "snapshots" {
     say(["finished", "finished", "failed"])
     snapshot("claude-failed", day, .expanded)
     day.claude.stop()
+    snapshot("shelf-one-missing", day, .expanded)
+    snapshot("shelf-small", day, .collapsed)
+    day.shelf.removeAll()
     snapshot("calendar-empty", day, .expanded)
 
     model.settings.pillWidth = 120

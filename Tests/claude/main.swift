@@ -1,3 +1,4 @@
+@testable import NeoIslandCore
 import Foundation
 
 // Usage: tests <folder with claude-hook.sh and claude-settings-hooks.json> <empty scratch folder>

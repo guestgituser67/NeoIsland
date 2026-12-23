@@ -24,6 +24,7 @@ struct IslandView: View {
             case .collapsed: CollapsedView(model: model)
             case .expanded: ExpandedView(model: model)
             case .timerDone: TimerDoneView(timer: model.timer)
+            case .fileDrag(let drag): FileDragView(drag: drag)
             case .dictating: DictationView(dictation: model.dictation, session: model.dictation.session).padding(.horizontal, 16)
             case .dictationMessage(let message): DictationMessageView(session: model.dictation.session, message: message)
             case .popup(.battery(let event)): BatteryPopupView(event: event, battery: model.battery)
@@ -56,10 +57,11 @@ struct CollapsedView: View {
     @ObservedObject var music: MusicController
     @ObservedObject var calendars: CalendarController
     @ObservedObject var claude: ClaudeMonitor
+    @ObservedObject var shelf: FileShelf
 
     init(model: IslandModel) {
         self.model = model
-        (timer, music, calendars, claude) = (model.timer, model.music, model.calendars, model.claude)
+        (timer, music, calendars, claude, shelf) = (model.timer, model.music, model.calendars, model.claude, model.shelf)
     }
 
     var body: some View {
@@ -89,6 +91,10 @@ struct CollapsedView: View {
                 Spacer()
                 // Deliberately still: a moving equaliser would keep the processor busy.
                 Image(systemName: "waveform").foregroundStyle(.green)
+            case .files(let count):
+                Image(systemName: "tray.full.fill")
+                Spacer()
+                Text("\(count)").monospacedDigit()
             case .empty:
                 Spacer()
             }
@@ -127,6 +133,7 @@ struct ExpandedView: View {
         case .music: MusicRow(music: music)
         case .events: CalendarRows(calendars: calendars)
         case .claude: ClaudeRow(claude: model.claude)
+        case .shelf: ShelfRow(shelf: model.shelf, airDrop: model.airDrop, onDragMove: model.onDragOut)
         case .controls:
             HStack(spacing: 6) {
                 if settings.showsTimer { TimerRow(timer: model.timer) }
@@ -135,7 +142,7 @@ struct ExpandedView: View {
                 if let state = battery.state { BatteryLabel(state: state).padding(.trailing, 4) }
             }
         case .nothing:
-            Text(settings.showsCalendar ? "Add a calendar in Settings" : "All features are turned off in Settings")
+            Text(settings.showsCalendar || settings.showsClaude || settings.showsShelf ? "Nothing to show right now" : "All features are turned off in Settings")
                 .font(.system(size: 12)).foregroundStyle(.gray)
         }
     }

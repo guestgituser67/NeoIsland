@@ -16,9 +16,10 @@ final class Settings: ObservableObject {
     @Published var showsDictation: Bool { didSet { save(showsDictation, "showsDictation") } }
     @Published var dictationShortcut: Shortcut { didSet { save(dictationShortcut.stored, "dictationShortcut") } }
     @Published var showsClaude: Bool { didSet { save(showsClaude, "showsClaude") } }
+    @Published var showsShelf: Bool { didSet { save(showsShelf, "showsShelf") } }
     @Published var hidesInFullScreen: Bool { didSet { save(hidesInFullScreen, "hidesInFullScreen") } }
 
-    private let defaults: UserDefaults
+    let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -36,6 +37,7 @@ final class Settings: ObservableObject {
         showsDictation = flag("showsDictation")
         dictationShortcut = Shortcut(stored: defaults.object(forKey: "dictationShortcut")) ?? .standard
         showsClaude = flag("showsClaude")
+        showsShelf = flag("showsShelf")
         hidesInFullScreen = flag("hidesInFullScreen")
     }
 
