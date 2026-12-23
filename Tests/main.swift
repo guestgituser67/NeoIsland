@@ -20,7 +20,9 @@ final class MemoryDefaults: UserDefaults {
     override func bool(forKey key: String) -> Bool { values[key] as? Bool ?? false }
 }
 let testDefaults = MemoryDefaults()
-testDefaults.set(false, forKey: "showsDictation") // Turned on, with a pretend microphone, where it is tested.
+// These two are turned on, with pretend parts, only where they are tested.
+testDefaults.set(false, forKey: "showsDictation")
+testDefaults.set(false, forKey: "showsClaude")
 func testSettings() -> Settings { Settings(defaults: testDefaults) }
 
 /// Dictation with nothing real behind it: no microphone, recogniser or clipboard.
@@ -44,6 +46,10 @@ func pretendDictation() -> DictationController {
     DictationController(session: DictationSession(recognizer: recognizer, microphone: microphone,
                                                   inserter: TextInserter(pasteboard: privateClipboard, mayPressKeys: { false }, pressPaste: {})))
 }
+
+/// Claude Code's notes, in a folder of their own.
+let claudeFolder = URL(fileURLWithPath: NSTemporaryDirectory()).appending(path: "NeoIslandTests-\(ProcessInfo.processInfo.processIdentifier)")
+func pretendClaude() -> ClaudeMonitor { ClaudeMonitor(home: claudeFolder, script: nil) }
 
 /// test.sh runs these groups side by side:  tests <group> <snapshot folder>
 let group = CommandLine.arguments[1]
@@ -116,9 +122,13 @@ if group == "logic" {
 
 // MARK: What the small pill shows
 if group == "logic" {
-    func pill(event: Double? = nil, timer: Double? = nil, paused: Bool = false, music: Bool = false) -> SmallPill {
-        SmallPill.choose(IslandActivity(secondsToEvent: event, secondsOnTimer: timer, isTimerPaused: paused, isMusicPlaying: music))
+    func pill(event: Double? = nil, timer: Double? = nil, paused: Bool = false, claude: ClaudeState? = nil, music: Bool = false) -> SmallPill {
+        SmallPill.choose(IslandActivity(secondsToEvent: event, secondsOnTimer: timer, isTimerPaused: paused, claude: claude, isMusicPlaying: music))
     }
+    check("Claude waiting beats a timer and a near event", pill(event: 500, timer: 900, claude: .waiting, music: true) == .claude(.waiting))
+    check("but not one in its last two minutes", pill(event: 120, claude: .waiting) == .event && pill(event: 500, timer: 119, claude: .waiting) == .timer)
+    check("countdowns beat Claude working or finished", pill(timer: 900, claude: .working) == .timer && pill(event: 500, claude: .finished) == .event)
+    check("Claude working beats music and a paused timer", pill(paused: true, claude: .working, music: true) == .claude(.working))
     check("nothing going on", pill() == .empty)
     check("a running timer beats music", pill(timer: 900, music: true) == .timer)
     check("a near event beats music and a paused timer", pill(event: 500, paused: true, music: true) == .event)
@@ -129,7 +139,7 @@ if group == "logic" {
 if group == "logic" {
     let fresh = Settings(defaults: MemoryDefaults())
     check("defaults", fresh.pillWidth == 180 && fresh.topInset == 2 && fresh.showsMusic && fresh.showsBattery && fresh.showsTimer
-        && fresh.showsCalendar && fresh.showsDictation && fresh.dictationShortcut == .standard && fresh.hidesInFullScreen)
+        && fresh.showsCalendar && fresh.showsDictation && fresh.showsClaude && fresh.dictationShortcut == .standard && fresh.hidesInFullScreen)
     let s = testSettings()
     s.dictationShortcut = Shortcut(keyCode: 2, modifiers: 4096)
     check("the shortcut is saved", testSettings().dictationShortcut == Shortcut(keyCode: 2, modifiers: 4096))
@@ -376,7 +386,7 @@ if group == "hover" {
         settings.showsMusic = false
         settings.hidesInFullScreen = true
         settings.showsTimer = true
-        let island = IslandController(settings: settings, dictation: pretendDictation())
+        let island = IslandController(settings: settings, dictation: pretendDictation(), claude: pretendClaude())
         island.pointer = { CGPoint(x: screen.frame.midX + point.x, y: screen.frame.maxY - point.y) }
         island.listWindows = { windows }
         return island
@@ -446,6 +456,15 @@ if group == "hover" {
     windows = []
     NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
     check("the low battery warning is shown afterwards", a.model.presentation == .popup(.battery(.low)))
+    // Claude Code, with its notes in a throwaway folder.
+    a.model.settings.showsClaude = true; wait(0.1)
+    let note = claudeFolder.appending(path: "Claude/made-up-session")
+    try! Data("waiting \(ProcessInfo.processInfo.processIdentifier)".utf8).write(to: note, options: .atomic)
+    wait(0.6)
+    check("Claude waiting shows in the small pill", a.model.smallPill == .claude(.waiting) && a.model.rows.contains(.claude))
+    a.model.settings.showsClaude = false; wait(0.2)
+    check("switching it off clears it", a.model.smallPill == .empty && !a.model.rows.contains(.claude) && !FileManager.default.fileExists(atPath: note.path))
+
     // Dictation in full screen.
     a.model.battery.stop()
     windows = fullScreen
@@ -620,7 +639,7 @@ if group == "snapshots" {
     snapshot("controls-full", model, .expanded)
 
     let madeUp = MadeUpCalendars()
-    let day = IslandModel(settings: model.settings, calendars: madeUp.controller())
+    let day = IslandModel(settings: model.settings, calendars: madeUp.controller(), claude: pretendClaude())
     day.battery.start()
     day.calendars.start()
     func load(_ events: [(String, Double, Double, String)]) {
@@ -638,8 +657,25 @@ if group == "snapshots" {
     day.music.status = .track(Track(app: .music, id: "1", title: "Song", artist: "Artist", isPlaying: true))
     load([("Design review", -3, 45, zoom), ("Lunch", 95, 30, "")])
     snapshot("calendar-now-and-next", day, .expanded)
+    func say(_ states: [String]) {
+        for (index, state) in states.enumerated() {
+            try! Data("\(state) \(ProcessInfo.processInfo.processIdentifier)".utf8).write(to: claudeFolder.appending(path: "Claude/session-\(index)"), options: .atomic) // Like the hook.
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+    }
+    day.claude.start()
+    say(["waiting", "working", "working"])
+    snapshot("claude-everything", day, .expanded)
     day.music.status = .noAppOpen
     load([])
+    snapshot("claude-waiting-small", day, .collapsed)
+    say(["working", "working", "working"])
+    snapshot("claude-working-small", day, .collapsed)
+    say(["finished", "finished", "finished"])
+    snapshot("claude-finished-small", day, .collapsed)
+    say(["finished", "finished", "failed"])
+    snapshot("claude-failed", day, .expanded)
+    day.claude.stop()
     snapshot("calendar-empty", day, .expanded)
 
     model.settings.pillWidth = 120
@@ -663,4 +699,5 @@ if group == "snapshots" {
     try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: snapshotFolder + "/settings.png"))
 }
 
+try? FileManager.default.removeItem(at: claudeFolder)
 exit(failures == 0 ? 0 : 1)

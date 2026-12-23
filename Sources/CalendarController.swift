@@ -159,6 +159,9 @@ final class CalendarController: ObservableObject {
     /// An event that is going on, if any, then the next one.
     var upcoming: [CalendarEvent] { agenda.upcoming(at: now) }
 
+    /// Whether there is nothing to show for a reason worth knowing.
+    var hasTrouble: Bool { linkAccess == .refused || (feeds.isEmpty && !problems.isEmpty) }
+
     /// The event to count down to in the small pill.
     var imminent: CalendarEvent? { agenda.startingSoon(at: now).first }
 

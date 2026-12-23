@@ -11,17 +11,27 @@ struct IslandActivity: Equatable {
     /// Only set while the timer is running.
     var secondsOnTimer: TimeInterval?
     var isTimerPaused = false
+    var claude: ClaudeState?
     var isMusicPlaying = false
 }
 
 /// The one thing the small pill shows: an icon on the left and a short value on the right.
 enum SmallPill: Equatable {
-    case event, timer, music, empty
+    case event, timer, claude(ClaudeState), music, empty
+
+    /// A countdown this close to its end can't wait, not even for Claude.
+    static let lastMoments: TimeInterval = 2 * 60
 
     static func choose(_ now: IslandActivity) -> SmallPill {
         // Of two countdowns, the one that ends first matters more.
-        if let event = now.secondsToEvent, event <= now.secondsOnTimer ?? .infinity { return .event }
-        if now.secondsOnTimer != nil || now.isTimerPaused { return .timer }
+        let event = now.secondsToEvent ?? .infinity, timer = now.secondsOnTimer ?? .infinity
+        let countdown: SmallPill? = min(event, timer) == .infinity ? nil : event <= timer ? .event : .timer
+
+        if let countdown, min(event, timer) <= lastMoments { return countdown }
+        if now.claude == .waiting { return .claude(.waiting) }
+        if let countdown { return countdown }
+        if let claude = now.claude { return .claude(claude) }
+        if now.isTimerPaused { return .timer }
         return now.isMusicPlaying ? .music : .empty
     }
 }
@@ -30,6 +40,7 @@ enum SmallPill: Equatable {
 enum IslandRow: Hashable {
     case music
     case events(Int)
+    case claude
     /// The timer, microphone and battery share the bottom row.
     case controls
     case nothing
@@ -41,7 +52,7 @@ enum IslandRow: Hashable {
         switch self {
         case .music: return 44
         case .events(let count): return CGFloat(count) * (Self.eventHeight + Self.eventSpacing) - Self.eventSpacing
-        case .controls: return 28
+        case .claude, .controls: return 28
         case .nothing: return 12
         }
     }

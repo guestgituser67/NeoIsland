@@ -55,10 +55,11 @@ struct CollapsedView: View {
     @ObservedObject var timer: CountdownTimer
     @ObservedObject var music: MusicController
     @ObservedObject var calendars: CalendarController
+    @ObservedObject var claude: ClaudeMonitor
 
     init(model: IslandModel) {
         self.model = model
-        (timer, music, calendars) = (model.timer, model.music, model.calendars)
+        (timer, music, calendars, claude) = (model.timer, model.music, model.calendars, model.claude)
     }
 
     var body: some View {
@@ -80,6 +81,10 @@ struct CollapsedView: View {
                 Spacer()
                 Text(CountdownTimer.format(timer.secondsLeft)).monospacedDigit()
                     .foregroundStyle(timer.phase == .paused ? .gray : .white)
+            case .claude(let state):
+                Image(systemName: state.symbol).foregroundStyle(state.tint)
+                Spacer()
+                Text(state.shortTitle)
             case .music:
                 Spacer()
                 // Deliberately still: a moving equaliser would keep the processor busy.
@@ -121,6 +126,7 @@ struct ExpandedView: View {
         switch row {
         case .music: MusicRow(music: music)
         case .events: CalendarRows(calendars: calendars)
+        case .claude: ClaudeRow(claude: model.claude)
         case .controls:
             HStack(spacing: 6) {
                 if settings.showsTimer { TimerRow(timer: model.timer) }

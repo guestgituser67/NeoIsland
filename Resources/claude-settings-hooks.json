@@ -1,0 +1,137 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh \"$HOME/Library/Application Support/NeoIsland/claude-hook.sh\" UserPromptSubmit $PPID 2>/dev/null || true",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh \"$HOME/Library/Application Support/NeoIsland/claude-hook.sh\" PreToolUse $PPID 2>/dev/null || true",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh \"$HOME/Library/Application Support/NeoIsland/claude-hook.sh\" PermissionRequest $PPID 2>/dev/null || true",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "Elicitation": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh \"$HOME/Library/Application Support/NeoIsland/claude-hook.sh\" Elicitation $PPID 2>/dev/null || true",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "ElicitationResult": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh \"$HOME/Library/Application Support/NeoIsland/claude-hook.sh\" ElicitationResult $PPID 2>/dev/null || true",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "PostToolBatch": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh \"$HOME/Library/Application Support/NeoIsland/claude-hook.sh\" PostToolBatch $PPID 2>/dev/null || true",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh \"$HOME/Library/Application Support/NeoIsland/claude-hook.sh\" SubagentStart $PPID 2>/dev/null || true",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh \"$HOME/Library/Application Support/NeoIsland/claude-hook.sh\" SubagentStop $PPID 2>/dev/null || true",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh \"$HOME/Library/Application Support/NeoIsland/claude-hook.sh\" Stop $PPID 2>/dev/null || true",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh \"$HOME/Library/Application Support/NeoIsland/claude-hook.sh\" StopFailure $PPID 2>/dev/null || true",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh \"$HOME/Library/Application Support/NeoIsland/claude-hook.sh\" Interrupt $PPID 2>/dev/null || true",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh \"$HOME/Library/Application Support/NeoIsland/claude-hook.sh\" SessionEnd $PPID 2>/dev/null || true",
+            "async": true
+          }
+        ]
+      }
+    ]
+  }
+}

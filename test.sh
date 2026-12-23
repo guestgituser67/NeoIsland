@@ -20,6 +20,9 @@ compile -O build/calendar-tests $CALENDAR Tests/calendar/main.swift 2> /dev/null
 { build/calendar-tests; echo "exit $?" } > build/test-calendar.log 2>&1 &
 DICTATION=(Sources/{Clipboard,Microphone,Shortcut,SpeechRecognizer,TextInserter,Transcript}.swift Sources/Dictation*.swift Sources/{Settings,TimerViews,CountdownTimer}.swift)
 compile -Onone build/dictation-tests $DICTATION Tests/dictation/main.swift
+compile -Onone build/claude-tests Sources/Claude{Status,Monitor}.swift Tests/claude/main.swift
+CLAUDE_HOME="$(mktemp -d "$PWD/build/claude-home.XXXXXX")"
+{ build/claude-tests "$PWD/Resources" "$CLAUDE_HOME"; echo "exit $?" } > build/test-claude.log 2>&1 &
 wait $main_tests
 # Speech for the real recogniser, made by the Mac itself. The microphone is never used.
 [[ -f build/speech.wav ]] || /usr/bin/say -v Samantha -o build/speech.wav --data-format=LEI16@48000 \
@@ -32,7 +35,8 @@ for name in $test_groups; do
     { build/tests $name "$PWD/build/snapshots"; echo "exit $?" } > "build/test-$name.log" 2>&1 &
 done
 wait
-test_groups+=(calendar dictation)
+test_groups+=(calendar dictation claude)
+[[ "$CLAUDE_HOME" == "$PWD"/build/claude-home.* ]] && rm -rf "$CLAUDE_HOME"
 
 failed=0
 for name in $test_groups; do

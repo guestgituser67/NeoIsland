@@ -21,15 +21,17 @@ final class IslandModel: ObservableObject {
     let music = MusicController()
     let calendars: CalendarController
     let dictation: DictationController
+    let claude: ClaudeMonitor
 
     static let expandedWidth: CGFloat = 400
 
     init(settings: Settings, timer: CountdownTimer = CountdownTimer(), calendars: CalendarController = CalendarController(),
-         dictation: DictationController = DictationController()) {
+         dictation: DictationController = DictationController(), claude: ClaudeMonitor = ClaudeMonitor()) {
         self.settings = settings
         self.timer = timer
         self.calendars = calendars
         self.dictation = dictation
+        self.claude = claude
         size = Self.collapsedSize(width: settings.pillWidth)
         topInset = settings.topInset
     }
@@ -37,12 +39,16 @@ final class IslandModel: ObservableObject {
     /// What there is to show in the open pill.
     var rows: [IslandRow] {
         var rows: [IslandRow] = []
-        if settings.showsMusic { rows.append(.music) }
-        // Calendars take up no room until one has been added. One line says so if nothing is coming up.
-        if settings.showsCalendar, !calendars.sources.isEmpty { rows.append(.events(max(calendars.upcoming.count, 1))) }
+        // Calendars take up no room until one has been added.
+        let hasCalendars = settings.showsCalendar && !calendars.sources.isEmpty
+        if settings.showsMusic, music.hasSomethingToShow { rows.append(.music) }
+        if hasCalendars, !calendars.upcoming.isEmpty || calendars.hasTrouble { rows.append(.events(max(calendars.upcoming.count, 1))) }
+        if claude.status.mostUrgent != nil { rows.append(.claude) }
+        // "No upcoming events" or "No music playing" only earns its place when there is nothing better.
+        if rows.isEmpty {
+            if hasCalendars { rows.append(.events(1)) } else if settings.showsMusic { rows.append(.music) }
+        }
         if settings.showsTimer || settings.showsBattery || settings.showsDictation { rows.append(.controls) }
-        // "No music playing" only earns its place when there is nothing better to show.
-        if rows.first == .music, rows.contains(where: { $0 != .music && $0 != .controls }), !music.hasSomethingToShow { rows.removeFirst() }
         return rows.isEmpty ? [.nothing] : rows
     }
 
@@ -51,6 +57,7 @@ final class IslandModel: ObservableObject {
             secondsToEvent: calendars.imminent.map { $0.start.timeIntervalSince(calendars.now) },
             secondsOnTimer: timer.phase == .running ? TimeInterval(timer.secondsLeft) : nil,
             isTimerPaused: timer.phase == .paused,
+            claude: claude.status.mostUrgent,
             isMusicPlaying: music.playingTrack != nil))
     }
 

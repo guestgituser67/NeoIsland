@@ -30,6 +30,7 @@ fi
 echo "Packaging..."
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+cp Resources/claude-hook.sh "$APP/Contents/Resources/"
 mv -f "$NEW" "$BIN"
 
 echo "Signing..."

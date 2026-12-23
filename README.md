@@ -21,6 +21,7 @@ To quit, click the capsule icon in the menu bar and choose **Quit NeoIsland**. *
 - **Timer:** 5, 15 or 25 minutes, or pick a length with − and + (hold to go faster), then press the orange button. The countdown shows in the small pill. At the end it rings and stays open until you press Dismiss.
 - **Calendar:** your next event with a countdown, a pop-up ten minutes before, and a Join button for Zoom, Meet and Teams calls. Click an event to open it in Google Calendar.
 - **Dictation:** press the microphone button or Control-Option-D, talk, and press it again. The words appear in the pill as you speak, then go in where your cursor was. Escape cancels.
+- **Claude Code:** shows when Claude is working, has finished, or is waiting for you.
 - **Settings:** pill width, distance from the top, each feature on or off, hide in full screen, launch at login.
 
 ## Connecting music (once per app)
@@ -58,6 +59,18 @@ It needs two permissions:
 To insert text, NeoIsland borrows the clipboard for under a second and then puts back what was there. If it isn't sure the text belongs where the cursor is, it copies the text and says so. It never types into password fields.
 
 You can change the shortcut in Settings. If another app uses the same one, choose a different one there: macOS doesn't tell NeoIsland about such clashes.
+
+## Claude Code status
+
+Claude Code can run a small command at certain moments, called a hook. NeoIsland uses hooks to learn that Claude is working, has finished or needs you.
+
+To set it up, the `hooks` in `Resources/claude-settings-hooks.json` have to be added to `~/.claude/settings.json`. If that file already has hooks, add these beside them; don't replace them. To remove the feature, take those entries out again. It covers Claude Code in the terminal, in editors and in the Claude app on this Mac, but not cloud sessions.
+
+- **Private:** the hook notes one word, such as `working`, with Claude Code's process number and the session's random id. It never stores or shows your prompts, code or folder names, and nothing leaves this Mac.
+- **Never in the way:** the hooks run in the background, print nothing, and do nothing at all when the feature is off or NeoIsland is gone.
+- **Known limit:** Claude Code doesn't announce that you approved something. If you allow a long command, the pill says "Your turn" until that command ends.
+
+"Finished" goes away after five minutes, or when you send the next message.
 
 ## Keeping permissions after a rebuild
 
@@ -100,8 +113,9 @@ cd ~/NeoIsland && swiftc Tests/live_hover.swift -o build/live_hover && build/liv
 | `ICalendar`, `CalendarFeed`, `Recurrence`, `CalendarTime`, `CalendarTimeZones`, `MeetingLink`, `CalendarAgenda` | Reading calendar files and choosing what is next |
 | `DictationController`, `DictationSession`, `SpeechRecognizer`, `Microphone`, `Transcript` | Dictation, from microphone to words |
 | `TextInserter`, `Clipboard`, `Shortcut` | Putting the words where the cursor is, and the global shortcut |
+| `ClaudeMonitor`, `ClaudeStatus`, `Resources/claude-hook.sh` | Claude Code's status |
 | `Popups`, `IslandPlan` | What matters most when several things happen at once |
-| `BatteryViews`, `TimerViews`, `MusicViews`, `CalendarViews`, `DictationViews` | How the features look |
+| `BatteryViews`, `TimerViews`, `MusicViews`, `CalendarViews`, `DictationViews`, `ClaudeViews` | How the features look |
 | `Settings`, `SettingsWindow` | Saved choices and the Settings window |
 
 The code avoids SwiftUI's `@State`, because in the macOS 27 SDK it needs a compiler plugin that comes only with Xcode. State lives in `ObservableObject` classes instead.
@@ -144,6 +158,11 @@ Song details come from Music's and Spotify's AppleScript interfaces. The apps al
 - [ ] Copy something first, dictate, then press Command-V: what you copied is still there.
 - [ ] Try it in a password field: nothing is typed.
 - [ ] Escape cancels, and the orange microphone dot in the menu bar goes away when you finish.
+
+**Claude Code** (after adding the hooks)
+- [ ] Send Claude a message: the pill says Working, then Finished.
+- [ ] When Claude asks for permission or asks you a question, the pill says Your turn.
+- [ ] Quit NeoIsland and use Claude Code: nothing changes there.
 
 **Settings**
 - [ ] Both sliders move the pill as you drag, and each feature switch works.

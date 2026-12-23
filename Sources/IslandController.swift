@@ -37,7 +37,7 @@ final class IslandController {
     private var safetyTimer: Timer?
     private var pendingCollapse: DispatchWorkItem?
 
-    private static let maxContentHeight: CGFloat = 260
+    private static let maxContentHeight: CGFloat = 300
     private static let overshootMargin: CGFloat = 40
 
     private var laterChecks: [DispatchWorkItem] = []
@@ -48,9 +48,9 @@ final class IslandController {
     // MARK: Setup
 
     init(settings: Settings, timer: CountdownTimer = CountdownTimer(), calendars: CalendarController = CalendarController(),
-         dictation: DictationController = DictationController()) {
+         dictation: DictationController = DictationController(), claude: ClaudeMonitor = ClaudeMonitor()) {
         self.settings = settings
-        model = IslandModel(settings: settings, timer: timer, calendars: calendars, dictation: dictation)
+        model = IslandModel(settings: settings, timer: timer, calendars: calendars, dictation: dictation, claude: claude)
     }
 
     func start() {
@@ -92,7 +92,7 @@ final class IslandController {
         model.dictation.canShow = { [weak self] in self?.builtInScreen != nil }
         model.dictation.onChange = { [weak self] in self?.dictationChanged() }
         // Rows come and go, so the pill may need a new size.
-        contentWatcher = Publishers.Merge(model.music.objectWillChange, model.calendars.objectWillChange)
+        contentWatcher = Publishers.Merge3(model.music.objectWillChange, model.calendars.objectWillChange, model.claude.objectWillChange)
             .receive(on: DispatchQueue.main).sink { [weak self] in self?.render(animated: true) }
 
         applySettings()
@@ -119,6 +119,7 @@ final class IslandController {
         settings.showsBattery ? model.battery.start() : model.battery.stop()
         settings.showsCalendar ? model.calendars.start() : model.calendars.stop()
         settings.showsDictation ? model.dictation.start(shortcut: settings.dictationShortcut) : model.dictation.stop()
+        settings.showsClaude ? model.claude.start() : model.claude.stop()
         if !settings.showsTimer { model.timer.cancel() }
         if let popup = popups.current, !isStillTrue(popup) { popups.finishCurrent() }
 
