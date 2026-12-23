@@ -28,7 +28,21 @@ struct IslandView: View {
             }
         }
         .frame(width: target.width, height: target.height)
-        .transition(.opacity)
+        .transition(.asymmetric(
+            insertion: .modifier(active: Emerging(progress: 0), identity: Emerging(progress: 1)),
+            removal: .opacity.animation(.easeOut(duration: 0.12))))
+    }
+}
+
+/// New content comes into focus as the pill grows, instead of just fading in.
+private struct Emerging: ViewModifier {
+    let progress: Double
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(0.9 + 0.1 * progress, anchor: .top)
+            .blur(radius: 8 * (1 - progress))
+            .opacity(progress)
     }
 }
 
@@ -54,7 +68,8 @@ struct CollapsedView: View {
             }
         }
         .font(.system(size: 12, weight: .semibold))
-        .padding(.horizontal, 10)
+        .padding(.leading, music.playingTrack != nil ? 6 : 10) // Artwork nests into the rounded end.
+        .padding(.trailing, 10)
     }
 }
 
@@ -70,7 +85,7 @@ struct ExpandedView: View {
                 HStack {
                     if settings.showsTimer { TimerRow(timer: model.timer) }
                     Spacer()
-                    if let state = battery.state { BatteryLabel(state: state) }
+                    if let state = battery.state { BatteryLabel(state: state).padding(.trailing, 4) }
                 }
                 .frame(height: 28)
             }
@@ -78,6 +93,7 @@ struct ExpandedView: View {
                 Text("All features are turned off in Settings").font(.system(size: 12)).foregroundStyle(.gray)
             }
         }
-        .padding(.horizontal, 20)
+        // The same margin all round, so the corners of the content follow the corner of the pill.
+        .padding(.horizontal, 16)
     }
 }

@@ -315,8 +315,10 @@ final class IslandController {
         guard next != model.presentation || size != model.size else { return }
 
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let animation: Animation? = !animated || reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.72)
-        withAnimation(animation) {
+        // Opening has a little bounce; closing settles without one, like something being put away.
+        let isGrowing = size.width * size.height > model.size.width * model.size.height
+        let spring = isGrowing ? Animation.spring(duration: 0.42, bounce: 0.26) : .spring(duration: 0.36, bounce: 0.1)
+        withAnimation(animated && !reduceMotion ? spring : nil) {
             model.presentation = next
             model.size = size
         }

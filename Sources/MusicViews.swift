@@ -9,12 +9,15 @@ struct ArtworkView: View {
             Color.white.opacity(0.14)
             if let image {
                 Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
+                    .id(ObjectIdentifier(image))
+                    .transition(.opacity)
             } else {
                 Image(systemName: "music.note").font(.system(size: size * 0.45)).foregroundStyle(.gray)
             }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: size * 0.2, style: .continuous))
+        .animation(.easeInOut(duration: 0.25), value: image)
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.27, style: .continuous))
         .accessibilityHidden(true)
     }
 }
@@ -30,7 +33,11 @@ struct MusicRow: View {
                 text(track.title, track.artist.isEmpty ? track.app.name : track.artist)
                 Button { music.send(.previous) } label: { Image(systemName: "backward.fill") }
                     .accessibilityLabel("Previous track")
-                Button { music.send(.playPause) } label: { Image(systemName: track.isPlaying ? "pause.fill" : "play.fill") }
+                Button { music.send(.playPause) } label: {
+                    Image(systemName: track.isPlaying ? "pause.fill" : "play.fill")
+                        .contentTransition(.symbolEffect(.replace))
+                        .animation(.snappy(duration: 0.2), value: track.isPlaying)
+                }
                     .accessibilityLabel(track.isPlaying ? "Pause" : "Play")
                 Button { music.send(.next) } label: { Image(systemName: "forward.fill") }
                     .accessibilityLabel("Next track")

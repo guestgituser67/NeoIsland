@@ -12,7 +12,9 @@ struct IslandButtonStyle: ButtonStyle {
             .fixedSize() // Never squeeze a label to make room.
             .background(Capsule().fill(fill))
             .contentShape(Capsule())
-            .opacity(configuration.isPressed ? 0.5 : 1)
+            .opacity(configuration.isPressed ? 0.6 : 1)
+            .scaleEffect(configuration.isPressed ? 0.92 : 1)
+            .animation(.spring(duration: 0.25, bounce: 0.3), value: configuration.isPressed)
     }
 }
 
@@ -59,6 +61,8 @@ struct TimerRow: View {
             Text("\(timer.customMinutes)m")
                 .font(.system(size: 12, weight: .semibold)).monospacedDigit()
                 .foregroundStyle(.white)
+                .contentTransition(.numericText(value: Double(timer.customMinutes)))
+                .animation(.snappy(duration: 0.2), value: timer.customMinutes)
                 .frame(width: 40)
             Button { timer.customMinutes = CountdownTimer.step(timer.customMinutes, up: true) } label: { Image(systemName: "plus") }
                 .buttonRepeatBehavior(.enabled)

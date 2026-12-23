@@ -221,13 +221,13 @@ if group == "clicks" {
     let model = IslandModel(settings: testSettings())
     let rig = ClickRig(model)
     let row = model.size(for: .expanded).height - 30
-    rig.click(.expanded, x: 38, y: row)
+    rig.click(.expanded, x: 34, y: row)
     check("clicking 5m starts it", model.timer.phase == .running && model.timer.minutes == 5)
-    rig.click(.expanded, x: 125, y: row)
+    rig.click(.expanded, x: 110, y: row)
     check("clicking pause pauses", model.timer.phase == .paused)
-    rig.click(.expanded, x: 125, y: row)
+    rig.click(.expanded, x: 110, y: row)
     check("clicking again resumes", model.timer.phase == .running)
-    rig.click(.expanded, x: 161, y: row)
+    rig.click(.expanded, x: 146, y: row)
     check("clicking x cancels", model.timer.phase == .idle)
     check("panel never became key", !rig.panel.isKeyWindow && !NSApp.isActive)
 }
