@@ -7,7 +7,7 @@ A Dynamic Island for a MacBook without a notch. A small black pill sits at the t
 Open Terminal and run:
 
 ```bash
-~/Desktop/NeoIsland/build.sh
+~/NeoIsland/build.sh
 ```
 
 This compiles the app, signs it for this Mac and opens it. It needs only Apple's Command Line Tools, not Xcode. The finished app is `build/NeoIsland.app`, and you can open it from Finder like any other app.
@@ -36,6 +36,7 @@ macOS may ask again after you rebuild, because the rebuilt app has a new local s
 - **Sleep:** time asleep counts towards a timer, but a sleeping Mac can't ring. If the timer ends while it sleeps, it rings on waking.
 - **Full screen:** while the pill is hidden, a finished timer still rings, and the alert is waiting when you leave full screen.
 - **Lid closed with an external display:** the pill is hidden, because it only lives on the built-in display.
+- **Hidden menu bar:** if macOS is set to hide the menu bar on the desktop as well, a window filling the whole screen looks the same as a full-screen app, so the pill hides. Turn off "Hide in full-screen apps" if that bothers you.
 - **Moving the app:** if you use Launch at login, turn it off before moving the folder, then on again afterwards.
 - **Menu bar:** the pill covers the middle of the menu bar. If an app's menus reach that far, make the pill narrower or move it down in Settings.
 - **Internet:** used only to download Spotify's album artwork.
@@ -43,7 +44,7 @@ macOS may ask again after you rebuild, because the rebuilt app has a new local s
 ## Tests
 
 ```bash
-~/Desktop/NeoIsland/test.sh
+~/NeoIsland/test.sh
 ```
 
 This takes a few seconds, briefly shows a second pill, and rings once. It also saves a picture of every state in `build/snapshots`.
@@ -51,7 +52,7 @@ This takes a few seconds, briefly shows a second pill, and rings once. It also s
 `Tests/live_hover.swift` checks hovering and click-through on the running app. It moves your pointer for about ten seconds, so it isn't part of `test.sh`:
 
 ```bash
-cd ~/Desktop/NeoIsland && swiftc Tests/live_hover.swift -o build/live_hover && build/live_hover
+cd ~/NeoIsland && swiftc Tests/live_hover.swift -o build/live_hover && build/live_hover
 ```
 
 ## How the code is organised

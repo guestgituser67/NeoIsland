@@ -12,6 +12,9 @@ import SwiftUI
 final class IslandController {
     let model: IslandModel
     private let settings: Settings
+    /// Replaced in tests, which mustn't move the real pointer or need a real full-screen app.
+    var pointer: () -> CGPoint = { NSEvent.mouseLocation }
+    var listWindows: () -> [FullScreenDetector.Window] = IslandController.windowsOnScreen
 
     private let panel = IslandPanel()
     private let sensor = IslandPanel()
@@ -20,11 +23,15 @@ final class IslandController {
     private var isHovering = false
     private var batteryPopup: BatteryEvent?
     private var popupDismissal: DispatchWorkItem?
+    private var missedLowBattery = false
     /// Set after dismissing the alarm, so the pill closes even though the mouse is on it.
     private var ignoreHoverUntilMouseLeaves = false
-    private let alarm = Alarm()
+    /// Where the pointer was resting when a pop-up grew underneath it. That isn't a hover until it moves.
+    private var restingPointer: CGPoint?
+    let alarm = Alarm()
+    private var isAsleep = false
     private var isShown = false
-    private var mouseMonitor: Any?
+    private var mouseMonitors: [Any] = []
     private var safetyTimer: Timer?
     private var pendingCollapse: DispatchWorkItem?
 
@@ -70,18 +77,27 @@ final class IslandController {
         ws.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
             self?.recheckFullScreen(spaceChanged: false)
         }
-        ws.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.layoutChanged()
-            self?.model.battery.refresh()
-            self?.model.timer.tick()
-            self?.model.music.refresh(after: 1)
+        ws.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.isAsleep = true
         }
+        ws.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in self?.didWake() }
         model.battery.onEvent = { [weak self] in self?.showBatteryPopup($0) }
         model.timer.onChange = { [weak self] in self?.timerChanged() }
 
         applySettings()
+        recheckFullScreen(spaceChanged: true)
         // objectWillChange arrives just before the change, so act on the next turn of the run loop.
         settingsWatcher = settings.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] in self?.applySettings() }
+    }
+
+    private func didWake() {
+        isAsleep = false
+        layoutChanged()
+        model.battery.refresh()
+        // macOS wakes briefly in the background while the lid is shut, so the timer may have
+        // finished already. Either way, ring now that someone is here to hear it.
+        if model.timer.phase == .finished { alarm.start() } else { model.timer.tick() }
+        model.music.refresh(after: 1)
     }
 
     private func applySettings() {
@@ -117,7 +133,7 @@ final class IslandController {
             let height = model.topInset + Self.maxContentHeight + Self.overshootMargin
             panel.setFrame(CGRect(x: screen.frame.midX - width / 2, y: screen.frame.maxY - height,
                                   width: width, height: height), display: true)
-            sensor.setFrame(geometry.rect(collapsedSize), display: true)
+            sensor.setFrame(geometry.hoverRect(collapsedSize), display: true)
         }
         recheckFullScreen(spaceChanged: spaceChanged)
         render(animated: false)
@@ -128,12 +144,13 @@ final class IslandController {
         updateVisibility(spaceChanged: spaceChanged)
         spaceChangePending = spaceChangePending || spaceChanged
         laterChecks.forEach { $0.cancel() }
-        laterChecks = [0.3, 1.0].map { delay in
-            let isLast = delay == 1.0
+        // The longer waits are for arriving in a full-screen Space with the menu bar pulled down,
+        // which looks like an ordinary window until the menu bar goes away.
+        laterChecks = (spaceChangePending ? [0.3, 1, 2, 4, 8] : [0.3, 1]).map { (delay: TimeInterval) in
             let work = DispatchWorkItem { [weak self] in
                 guard let self else { return }
                 self.updateVisibility(spaceChanged: self.spaceChangePending)
-                if isLast { self.spaceChangePending = false }
+                if delay == 1 { self.spaceChangePending = false }
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
             return work
@@ -155,6 +172,8 @@ final class IslandController {
         if show {
             panel.orderFrontRegardless()
             sensor.orderFrontRegardless()
+            if missedLowBattery, let battery = model.battery.state, battery.isLow { showBatteryPopup(.low) }
+            missedLowBattery = false
         } else {
             batteryPopup = nil
             setHovering(false)
@@ -162,32 +181,36 @@ final class IslandController {
             panel.orderOut(nil)
             sensor.orderOut(nil)
         }
-        updateMouseHandling(NSEvent.mouseLocation)
+        updateMouseHandling(pointer())
     }
 
     private func isFullScreen(on screen: NSScreen, topSlack: CGFloat) -> Bool {
-        guard let id = Self.displayID(screen),
-              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
-        else { return false }
-        let windows = list.compactMap { info -> FullScreenDetector.Window? in
+        guard let id = Self.displayID(screen) else { return false }
+        return FullScreenDetector.isFullScreen(display: CGDisplayBounds(id), topSlack: topSlack, windows: listWindows())
+    }
+
+    private static func windowsOnScreen() -> [FullScreenDetector.Window] {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+        else { return [] }
+        return list.compactMap { info -> FullScreenDetector.Window? in
             guard let pid = info[kCGWindowOwnerPID as String] as? Int,
                   let layer = info[kCGWindowLayer as String] as? Int,
                   let dict = info[kCGWindowBounds as String] as? NSDictionary,
                   let bounds = CGRect(dictionaryRepresentation: dict as CFDictionary) else { return nil }
             return .init(pid: pid, layer: layer, bounds: bounds)
         }
-        return FullScreenDetector.isFullScreen(display: CGDisplayBounds(id), topSlack: topSlack, windows: windows)
     }
 
     // MARK: Mouse
 
     private var collapsedSize: PillSize { model.size(for: .collapsed) }
 
-    private func mouseChanged() {
+    func mouseChanged() {
         guard isShown else { return }
-        let p = NSEvent.mouseLocation
+        let p = pointer()
         if ignoreHoverUntilMouseLeaves, !geometry.isNear(p, model.size) { ignoreHoverUntilMouseLeaves = false }
-        let onPill = geometry.contains(p, model.size) && !ignoreHoverUntilMouseLeaves
+        if let rest = restingPointer, hypot(p.x - rest.x, p.y - rest.y) > 2 { restingPointer = nil }
+        let onPill = geometry.isHovered(p, model.size) && !ignoreHoverUntilMouseLeaves && restingPointer == nil
 
         if onPill {
             pendingCollapse?.cancel()
@@ -198,7 +221,7 @@ final class IslandController {
             let work = DispatchWorkItem { [weak self] in
                 guard let self else { return }
                 self.pendingCollapse = nil
-                if !self.geometry.isNear(NSEvent.mouseLocation, self.model.size) { self.setHovering(false) }
+                if !self.geometry.isNear(pointer(), self.model.size) { self.setHovering(false) }
             }
             pendingCollapse = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
@@ -209,22 +232,29 @@ final class IslandController {
     /// Only the visible shape accepts clicks. While the mouse is close we follow it to keep
     /// that exact; once it leaves, the sensor window takes over and we stop listening.
     private func updateMouseHandling(_ p: CGPoint) {
-        let nearby = isShown && (model.presentation != .collapsed || isHovering || geometry.rect(collapsedSize).contains(p))
+        let nearby = isShown && (model.presentation != .collapsed || isHovering || geometry.hoverRect(collapsedSize).contains(p))
+        if !nearby { ignoreHoverUntilMouseLeaves = false } // It has left, even if no event said so.
         panel.ignoresMouseEvents = !geometry.contains(p, model.size)
         sensor.ignoresMouseEvents = nearby
 
-        if nearby, mouseMonitor == nil {
-            mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] _ in
-                self?.mouseChanged()
-            }
+        if nearby, mouseMonitors.isEmpty {
+            let movement: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged]
+            // The global monitor sees movement over other apps; the local one, over our Settings window.
+            mouseMonitors = [
+                NSEvent.addGlobalMonitorForEvents(matching: movement) { [weak self] _ in self?.mouseChanged() },
+                NSEvent.addLocalMonitorForEvents(matching: movement) { [weak self] event in
+                    self?.mouseChanged()
+                    return event
+                },
+            ].compactMap { $0 }
             // Catches a pointer that jumped without sending movement events.
             let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.mouseChanged() }
             timer.tolerance = 0.3
             RunLoop.main.add(timer, forMode: .common)
             safetyTimer = timer
-        } else if !nearby, let monitor = mouseMonitor {
-            NSEvent.removeMonitor(monitor)
-            mouseMonitor = nil
+        } else if !nearby, !mouseMonitors.isEmpty {
+            mouseMonitors.forEach(NSEvent.removeMonitor)
+            mouseMonitors = []
             safetyTimer?.invalidate()
             safetyTimer = nil
         }
@@ -235,7 +265,7 @@ final class IslandController {
         isHovering = hovering
         if hovering {
             batteryPopup = nil // The open pill shows the level.
-            model.music.refresh() // In case a change notification was missed.
+            model.music.pillOpened()
         }
         render(animated: true)
     }
@@ -243,13 +273,16 @@ final class IslandController {
     // MARK: State
 
     private func showBatteryPopup(_ event: BatteryEvent) {
+        if !isShown, event == .low { missedLowBattery = true } // Show it on leaving full screen.
         // Already open: the level is on show, or the alarm matters more.
         guard isShown, !isHovering, model.timer.phase != .finished else { return }
         popupDismissal?.cancel()
         batteryPopup = event
+        restingPointer = pointer()
         render(animated: true)
         let work = DispatchWorkItem { [weak self] in
             self?.batteryPopup = nil
+            self?.restingPointer = nil
             self?.render(animated: true)
         }
         popupDismissal = work
@@ -258,7 +291,7 @@ final class IslandController {
 
     private func timerChanged() {
         if model.timer.phase == .finished {
-            alarm.start()
+            if !isAsleep { alarm.start() } // Otherwise didWake rings.
         } else {
             alarm.stop()
             if model.presentation == .timerDone {
@@ -287,6 +320,6 @@ final class IslandController {
             model.presentation = next
             model.size = size
         }
-        updateMouseHandling(NSEvent.mouseLocation)
+        updateMouseHandling(pointer())
     }
 }

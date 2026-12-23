@@ -10,11 +10,11 @@ struct SettingsView: View {
         Form {
             Section("Pill") {
                 LabeledContent("Width") {
-                    Slider(value: $settings.pillWidth, in: Settings.widthRange)
+                    Slider(value: whole($settings.pillWidth), in: Settings.widthRange)
                     Text("\(Int(settings.pillWidth))").monospacedDigit().frame(width: 32, alignment: .trailing)
                 }
                 LabeledContent("Distance from top") {
-                    Slider(value: $settings.topInset, in: Settings.topInsetRange)
+                    Slider(value: whole($settings.topInset), in: Settings.topInsetRange)
                     Text("\(Int(settings.topInset))").monospacedDigit().frame(width: 32, alignment: .trailing)
                 }
                 Button("Reset Size and Position") {
@@ -45,12 +45,20 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .frame(width: 440, height: 520)
     }
+
+    /// Whole points only, so the pill's edges stay sharp.
+    private func whole(_ value: Binding<Double>) -> Binding<Double> {
+        Binding(get: { value.wrappedValue }, set: { new in
+            if new.rounded() != value.wrappedValue { value.wrappedValue = new.rounded() }
+        })
+    }
 }
 
 final class SettingsWindow {
     private let settings: Settings
     private let login = LoginItem()
     private var window: NSWindow?
+    private var previousApp: NSRunningApplication?
 
     init(settings: Settings) { self.settings = settings }
 
@@ -64,11 +72,22 @@ final class SettingsWindow {
             new.center()
             window = new
             // Notice if the login item is changed in System Settings meanwhile.
+            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: new, queue: .main) { [weak self] _ in
+                self?.returnFocus()
+            }
             NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
                 self?.login.refresh()
             }
         }
+        if !NSApp.isActive { previousApp = NSWorkspace.shared.frontmostApplication }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+    }
+
+    /// Without this, macOS leaves NeoIsland active with no window, and typing goes nowhere.
+    private func returnFocus() {
+        guard NSApp.isActive, let app = previousApp, !app.isTerminated else { return }
+        NSApp.yieldActivation(to: app)
+        app.activate(from: .current)
     }
 }

@@ -148,6 +148,35 @@ if group == "music" {
     _ = ScriptRunner.run("delay 10", timeout: 0.5)
     check("gives up on a stuck script", Date().timeIntervalSince(began) < 2)
 
+    // A pretend player that takes 0.3 s to answer.
+    func wait(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
+    let player = MusicController()
+    var isPlaying = true
+    var cover: Data?
+    var coverRequests = 0
+    player.look = { app in
+        guard app == .spotify else { return .noAppOpen }
+        let answer = isPlaying
+        Thread.sleep(forTimeInterval: 0.3)
+        return .track(Track(app: .spotify, id: "1", title: "T", artist: "A", isPlaying: answer))
+    }
+    player.fetchArtwork = { _, done in coverRequests += 1; done(cover) }
+    player.start(); wait(0.5)
+    check("pretend song shows", player.playingTrack != nil && player.artwork == nil)
+    player.refresh(); wait(0.1)
+    player.send(.playPause); isPlaying = false
+    var flippedBack = false
+    for _ in 0..<12 { wait(0.1); if player.playingTrack != nil { flippedBack = true } }
+    check("an older answer can't undo the pause button", !flippedBack && player.status != .noAppOpen)
+    let pixel = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 2, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                 isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    cover = pixel.representation(using: .png, properties: [:])
+    player.refresh(); wait(0.5)
+    check("a missing cover isn't fetched over and over", coverRequests == 1)
+    player.pillOpened(); wait(0.5)
+    check("opening the pill tries a failed cover again", coverRequests == 2 && player.artwork != nil)
+    player.stop()
+
     // The promise that matters most: scripts for a closed app must not open it.
     for app in MusicApp.allCases where NSRunningApplication.runningApplications(withBundleIdentifier: app.rawValue).isEmpty {
         guard NSWorkspace.shared.urlForApplication(withBundleIdentifier: app.rawValue) != nil else {
@@ -232,6 +261,17 @@ if group == "island" {
     model.timer.cancel()
     check("dismissing closes it", model.presentation == .collapsed)
 
+    // A background wake with the lid shut: the timer ends while nobody can hear it.
+    let workspace = NSWorkspace.shared.notificationCenter
+    model.timer.start(minutes: 5)
+    workspace.post(name: NSWorkspace.willSleepNotification, object: nil)
+    clock += 301; model.timer.tick()
+    check("doesn't ring to a closed lid", model.presentation == .timerDone && !island.alarm.isRinging)
+    workspace.post(name: NSWorkspace.didWakeNotification, object: nil)
+    check("rings on waking", island.alarm.isRinging)
+    model.timer.cancel()
+    check("dismissing stops the ringing", !island.alarm.isRinging)
+
     model.timer.start(minutes: 5)
     settings.showsTimer = false
     settings.pillWidth = 220
@@ -241,6 +281,85 @@ if group == "island" {
     settings.showsBattery = false
     wait(0.2)
     check("turning battery off clears it", model.battery.state == nil)
+}
+
+// MARK: Pointer and full screen
+/// The real controller with a pretend pointer and window list. Coordinates are from the built-in display's top centre.
+if group == "hover" {
+    func wait(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
+    guard let screen = NSScreen.screens.first(where: {
+        CGDisplayIsBuiltin($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as! CGDirectDisplayID) != 0
+    }) else { print("SKIP no built-in display"); exit(0) }
+    var point = CGPoint(x: 0, y: 500)
+    var windows: [FullScreenDetector.Window] = []
+    func island() -> IslandController {
+        let settings = testSettings()
+        settings.showsMusic = false
+        settings.hidesInFullScreen = true
+        settings.showsTimer = true
+        let island = IslandController(settings: settings)
+        island.pointer = { CGPoint(x: screen.frame.midX + point.x, y: screen.frame.maxY - point.y) }
+        island.listWindows = { windows }
+        return island
+    }
+    func windowsVisible() -> Int { NSApp.windows.filter { $0 is IslandPanel && $0.isVisible }.count }
+    let w = screen.frame.width, h = screen.frame.height
+    let maximised = [FullScreenDetector.Window(pid: 1, layer: 0, bounds: CGRect(x: 0, y: 30, width: w, height: h - 30))]
+    let fullScreen = [FullScreenDetector.Window(pid: 1, layer: 0, bounds: CGRect(x: 0, y: 0, width: w, height: h))]
+
+    windows = maximised
+    let a = island(); a.start()
+    check("starts visible over a maximised window with the Dock hidden", windowsVisible() == 2)
+
+    // A pop-up growing under a resting pointer.
+    point = CGPoint(x: 0, y: 36)
+    a.model.battery.onEvent?(.unplugged)
+    wait(1.6)
+    check("a pop-up isn't hovered by a pointer that was already there", a.model.presentation == .battery(.unplugged))
+    point.x += 5; a.mouseChanged()
+    check("moving onto a pop-up does open it", a.model.presentation == .expanded)
+    point.y = 500; a.mouseChanged(); wait(0.3)
+    check("leaving closes it", a.model.presentation == .collapsed)
+
+    point = CGPoint(x: 0, y: 0); a.mouseChanged()
+    check("pointer pushed against the top edge opens it", a.model.presentation == .expanded)
+    point.y = 500; a.mouseChanged(); wait(0.3)
+    point = CGPoint(x: 89, y: 0); a.mouseChanged()
+    check("but not beside the rounded end", a.model.presentation == .collapsed)
+    point.y = 500; a.mouseChanged()
+
+    // Turning the timer off while the alarm shows must not eat the next hover.
+    a.model.timer.start(minutes: 0)
+    check("alarm shows", a.model.presentation == .timerDone)
+    a.model.settings.showsTimer = false; wait(0.1)
+    point = CGPoint(x: 0, y: 15); a.mouseChanged()
+    check("next hover works after the alarm is switched off", a.model.presentation == .expanded)
+    point.y = 500; a.mouseChanged(); wait(0.3)
+
+    // Arriving in full screen with the menu bar pulled down, which goes away 1.5 s later.
+    NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+    wait(1.5)
+    windows = fullScreen
+    wait(1)
+    check("hides once the menu bar has gone up", windowsVisible() == 0)
+    windows = maximised // The menu bar comes down again.
+    NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didActivateApplicationNotification, object: nil)
+    wait(0.4)
+    check("stays hidden when the menu bar comes down", windowsVisible() == 0)
+    NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+    check("returns when the Space changes", windowsVisible() == 2)
+
+    // Dropping to 20% while hidden.
+    windows = fullScreen
+    NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+    a.model.battery.stop()
+    a.model.battery.state = BatteryState(percent: 20, isPluggedIn: false, isCharging: false)
+    a.model.battery.onEvent?(.low)
+    check("no pop-up while hidden", a.model.presentation == .collapsed)
+    windows = []
+    NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+    check("the low battery warning is shown afterwards", a.model.presentation == .battery(.low))
+    check("never activated", !NSApp.isActive)
 }
 
 // MARK: Snapshots

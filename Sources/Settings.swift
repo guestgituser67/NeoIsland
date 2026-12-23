@@ -20,7 +20,7 @@ final class Settings: ObservableObject {
         self.defaults = defaults
         func number(_ key: String, _ fallback: Double, _ range: ClosedRange<Double>) -> Double {
             let value = defaults.object(forKey: key) == nil ? fallback : defaults.double(forKey: key)
-            return min(max(value, range.lowerBound), range.upperBound)
+            return min(max(value, range.lowerBound), range.upperBound).rounded()
         }
         func flag(_ key: String) -> Bool { defaults.object(forKey: key) == nil ? true : defaults.bool(forKey: key) }
         pillWidth = number("pillWidth", Self.defaultWidth, Self.widthRange)

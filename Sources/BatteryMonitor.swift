@@ -5,6 +5,8 @@ struct BatteryState: Equatable {
     var percent: Int
     var isPluggedIn: Bool
     var isCharging: Bool
+
+    var isLow: Bool { percent <= BatteryEventDetector.lowLevel && !isPluggedIn }
 }
 
 enum BatteryEvent: Equatable {
@@ -19,19 +21,18 @@ struct BatteryEventDetector {
 
     mutating func event(for new: BatteryState) -> BatteryEvent? {
         defer { last = new }
-        let isLow = new.percent <= Self.lowLevel && !new.isPluggedIn
         // The first reading is only a starting point; launching the app isn't news.
-        guard let last else { hasWarned = isLow; return nil }
+        guard let last else { hasWarned = new.isLow; return nil }
 
         if new.isPluggedIn != last.isPluggedIn {
-            hasWarned = isLow // The unplugged pop-up already shows the low level.
+            hasWarned = new.isLow // The unplugged pop-up already shows the low level.
             return new.isPluggedIn ? .pluggedIn : .unplugged
         }
-        if isLow, !hasWarned {
+        if new.isLow, !hasWarned {
             hasWarned = true
             return .low
         }
-        if !isLow { hasWarned = false }
+        if !new.isLow { hasWarned = false }
         return nil
     }
 }
@@ -39,7 +40,7 @@ struct BatteryEventDetector {
 /// Reads the battery when macOS says something changed. There is no polling.
 final class BatteryMonitor: ObservableObject {
     /// nil on a Mac without a battery, or when the feature is off.
-    @Published private(set) var state: BatteryState?
+    @Published var state: BatteryState?
     var onEvent: ((BatteryEvent) -> Void)?
 
     private var detector = BatteryEventDetector()

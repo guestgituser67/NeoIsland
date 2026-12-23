@@ -21,9 +21,10 @@ xcrun swiftc -O -swift-version 5 -target "$TARGET" -module-name NeoIsland \
     -framework AppKit -framework SwiftUI -framework IOKit -framework ServiceManagement \
     Sources/*.swift -o "$NEW"
 
-# Only stop the old copy once the new one has compiled.
-if pkill -f "^$BIN" 2>/dev/null; then
-    for _ in {1..20}; do pgrep -f "^$BIN" >/dev/null || break; sleep 0.1; done
+# Only stop the old copy once the new one has compiled. Match by name, not by path, so a copy
+# started before this folder was moved is stopped too.
+if pkill -x -U "$UID" NeoIsland 2>/dev/null; then
+    for _ in {1..20}; do pgrep -x -U "$UID" NeoIsland >/dev/null || break; sleep 0.1; done
 fi
 
 echo "Packaging..."

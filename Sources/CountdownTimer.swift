@@ -117,6 +117,8 @@ final class Alarm {
     private var timer: Timer?
     private var sound: NSSound?
 
+    var isRinging: Bool { timer?.isValid ?? false }
+
     func start() {
         stop()
         sound = NSSound(named: "Glass")

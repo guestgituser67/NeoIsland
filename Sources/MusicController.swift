@@ -15,11 +15,18 @@ final class MusicController: ObservableObject {
     @Published var status: MusicStatus = .noAppOpen
     @Published var artwork: NSImage?
 
+    /// Replaced in tests, which shouldn't need a music app.
+    var look: (MusicApp) -> MusicStatus = MusicController.look
+    var fetchArtwork: (Track, @escaping (Data?) -> Void) -> Void = MusicController.fetchArtwork
+
     private let queue = DispatchQueue(label: "NeoIsland.music", qos: .userInitiated)
     private var isOn = false
     private var pendingRefresh: DispatchWorkItem?
     private var isAskingPermission = false
     private var artworkKey: String?
+    private var artworkFailed = false
+    /// Goes up with every command, so a look that began before the command is ignored.
+    private var commandCount = 0
     private var distributedObservers: [NSObjectProtocol] = []
     private var workspaceObservers: [NSObjectProtocol] = []
 
@@ -60,15 +67,24 @@ final class MusicController: ObservableObject {
 
     // MARK: Reading
 
+    /// Called when the pill opens: catches a missed notification, and gives a cover that failed
+    /// to load, perhaps because Wi-Fi was still reconnecting, one more chance.
+    func pillOpened() {
+        if artworkFailed { artworkKey = nil }
+        refresh()
+    }
+
     /// Bursts of notifications collapse into a single look.
     func refresh(after delay: TimeInterval = 0) {
         guard isOn else { return }
         pendingRefresh?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            self?.queue.async {
-                let statuses = MusicApp.allCases.map(Self.look)
+            guard let self else { return }
+            let commandsBefore = self.commandCount, look = self.look
+            self.queue.async { [weak self] in
+                let statuses = MusicApp.allCases.map(look)
                 DispatchQueue.main.async {
-                    guard let self, self.isOn else { return }
+                    guard let self, self.isOn, self.commandCount == commandsBefore else { return }
                     self.apply(Self.choose(statuses, current: self.status))
                 }
             }
@@ -119,28 +135,30 @@ final class MusicController: ObservableObject {
         let key = track.app.rawValue + track.id
         guard key != artworkKey else { return }
         artworkKey = key
-        artwork = nil
-        loadArtwork(for: track) { [weak self] image in
-            guard let self, self.artworkKey == key else { return } // The song changed while loading.
-            self.artwork = image
+        artworkFailed = false
+        // The last cover stays up until the next one is ready, so skipping songs doesn't blink.
+        let fetch = fetchArtwork
+        queue.async { [weak self] in
+            fetch(track) { data in
+                let image = data.flatMap(Self.thumbnail)
+                DispatchQueue.main.async {
+                    guard let self, self.artworkKey == key else { return } // The song changed while loading.
+                    self.artwork = image
+                    self.artworkFailed = image == nil
+                }
+            }
         }
     }
 
     // MARK: Artwork
 
-    private func loadArtwork(for track: Track, completion: @escaping (NSImage?) -> Void) {
-        let finish = { (data: Data?) in
-            let image = data.flatMap(Self.thumbnail)
-            DispatchQueue.main.async { completion(image) }
-        }
+    private static func fetchArtwork(for track: Track, completion: @escaping (Data?) -> Void) {
         if let url = track.artworkURL {
-            URLSession.shared.dataTask(with: url) { data, _, _ in finish(data) }.resume()
-        } else if track.app == .music {
-            queue.async {
-                if case .success(let reply) = ScriptRunner.run(MusicScripts.musicArtwork) {
-                    finish(MusicScripts.parseData(reply))
-                }
-            }
+            URLSession.shared.dataTask(with: url) { data, _, _ in completion(data) }.resume()
+        } else if track.app == .music, case .success(let reply) = ScriptRunner.run(MusicScripts.musicArtwork) {
+            completion(MusicScripts.parseData(reply))
+        } else {
+            completion(nil)
         }
     }
 
@@ -158,6 +176,7 @@ final class MusicController: ObservableObject {
     func send(_ command: MusicScripts.Command) {
         guard case .track(var track) = status else { return }
         let app = track.app
+        commandCount += 1
         if command == .playPause { // Show the change at once; the refresh below corrects it if needed.
             track.isPlaying.toggle()
             status = .track(track)

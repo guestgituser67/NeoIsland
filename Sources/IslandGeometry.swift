@@ -34,6 +34,22 @@ struct PillGeometry: Equatable {
         return dx * dx + dy * dy <= radius * radius
     }
 
+    /// The shape's bounds, stretched to the top of the screen when the gap is too small to aim
+    /// for, so pushing the pointer against the edge still reaches the pill.
+    func hoverRect(_ size: PillSize) -> CGRect {
+        var r = rect(size)
+        if topInset <= Self.leaveMargin { r.size.height = screen.maxY - r.minY }
+        return r
+    }
+
+    /// Hovering is a little more generous than clicking: it includes the gap above the pill.
+    func isHovered(_ p: CGPoint, _ size: PillSize) -> Bool {
+        if contains(p, size) { return true }
+        let r = rect(size)
+        let inset = min(size.radius, size.width / 2)
+        return p.y > r.maxY && p.y <= hoverRect(size).maxY && p.x >= r.minX + inset && p.x <= r.maxX - inset
+    }
+
     func isNear(_ p: CGPoint, _ size: PillSize) -> Bool {
         rect(size).insetBy(dx: -Self.leaveMargin, dy: -Self.leaveMargin).contains(p)
     }
