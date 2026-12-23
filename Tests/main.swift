@@ -192,6 +192,16 @@ if group == "music" {
     check("a missing cover isn't fetched over and over", coverRequests == 1)
     player.pillOpened(); wait(0.5)
     check("opening the pill tries a failed cover again", coverRequests == 2 && player.artwork != nil)
+    let firstCover = player.artwork
+    var finishSlowly: ((Data?) -> Void)?
+    player.look = { $0 == .spotify ? .track(Track(app: .spotify, id: "2", title: "T2", artist: "A", isPlaying: true)) : .noAppOpen }
+    player.fetchArtwork = { _, done in finishSlowly = done }
+    player.refresh(); wait(0.4)
+    check("the old cover stays briefly, so it doesn't blink", player.artwork === firstCover)
+    wait(1)
+    check("but not beside the wrong song for long", player.artwork == nil)
+    finishSlowly?(cover); wait(0.2)
+    check("a slow cover still arrives", player.artwork != nil)
     player.stop()
 
     // The promise that matters most: scripts for a closed app must not open it.
@@ -283,9 +293,14 @@ if group == "island" {
     model.timer.start(minutes: 5)
     workspace.post(name: NSWorkspace.willSleepNotification, object: nil)
     clock += 301; model.timer.tick()
-    check("doesn't ring to a closed lid", model.presentation == .timerDone && !island.alarm.isRinging)
+    island.alarm.stop() // It has rung, unheard.
     workspace.post(name: NSWorkspace.didWakeNotification, object: nil)
-    check("rings on waking", island.alarm.isRinging)
+    check("rings again on waking", island.alarm.isRinging)
+    island.alarm.stop()
+    workspace.post(name: NSWorkspace.willSleepNotification, object: nil)
+    workspace.post(name: NSWorkspace.didWakeNotification, object: nil)
+    check("but not after every later sleep", model.presentation == .timerDone && !island.alarm.isRinging)
+    island.alarm.start()
     model.timer.cancel()
     check("dismissing stops the ringing", !island.alarm.isRinging)
 
@@ -343,6 +358,14 @@ if group == "hover" {
     point.y = 500; a.mouseChanged(); wait(0.3)
     point = CGPoint(x: 89, y: 0); a.mouseChanged()
     check("but not beside the rounded end", a.model.presentation == .collapsed)
+    point.y = 500; a.mouseChanged()
+
+    // Dismissing with the pointer on the pill, then sliding up to the very top row.
+    a.model.timer.start(minutes: 0)
+    point = CGPoint(x: 80, y: 20); a.mouseChanged()
+    a.model.timer.cancel()
+    point.y = 0; a.mouseChanged()
+    check("dismissing doesn't reopen the pill", a.model.presentation == .collapsed)
     point.y = 500; a.mouseChanged()
 
     // Turning the timer off while the alarm shows must not eat the next hover.

@@ -46,7 +46,7 @@ struct SettingsView: View {
         .frame(width: 440, height: 520)
     }
 
-    /// Whole points only, so the pill's edges stay sharp.
+    /// Whole points only, so the number shown is the number used.
     private func whole(_ value: Binding<Double>) -> Binding<Double> {
         Binding(get: { value.wrappedValue }, set: { new in
             if new.rounded() != value.wrappedValue { value.wrappedValue = new.rounded() }
@@ -69,9 +69,13 @@ final class SettingsWindow {
             new.title = "NeoIsland Settings"
             new.styleMask = [.titled, .closable]
             new.isReleasedWhenClosed = false
+            new.acceptsMouseMovedEvents = true // Lets the island follow the pointer across this window.
             new.center()
             window = new
             // Notice if the login item is changed in System Settings meanwhile.
+            NotificationCenter.default.addObserver(forName: NSApplication.willBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.rememberFrontApp()
+            }
             NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: new, queue: .main) { [weak self] _ in
                 self?.returnFocus()
             }
@@ -79,9 +83,14 @@ final class SettingsWindow {
                 self?.login.refresh()
             }
         }
-        if !NSApp.isActive { previousApp = NSWorkspace.shared.frontmostApplication }
+        rememberFrontApp()
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+    }
+
+    private func rememberFrontApp() {
+        let front = NSWorkspace.shared.frontmostApplication
+        if front != .current { previousApp = front }
     }
 
     /// Without this, macOS leaves NeoIsland active with no window, and typing goes nowhere.

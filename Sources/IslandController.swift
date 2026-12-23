@@ -31,6 +31,7 @@ final class IslandController {
     private var restingPointer: CGPoint?
     let alarm = Alarm()
     private var isAsleep = false
+    private var finishedAsleep = false
     private var isShown = false
     private var mouseMonitors: [Any] = []
     private var safetyTimer: Timer?
@@ -95,9 +96,11 @@ final class IslandController {
         isAsleep = false
         layoutChanged()
         model.battery.refresh()
+        model.timer.tick()
         // macOS wakes briefly in the background while the lid is shut, so the timer may have
-        // finished already. Either way, ring now that someone is here to hear it.
-        if model.timer.phase == .finished { alarm.start() } else { model.timer.tick() }
+        // finished already, unheard. Ring again now that someone is here.
+        if finishedAsleep, model.timer.phase == .finished { alarm.start() }
+        finishedAsleep = false
         model.music.refresh(after: 1)
     }
 
@@ -233,7 +236,7 @@ final class IslandController {
     /// Only the visible shape accepts clicks. While the mouse is close we follow it to keep
     /// that exact; once it leaves, the sensor window takes over and we stop listening.
     private func updateMouseHandling(_ p: CGPoint) {
-        let nearby = isShown && (model.presentation != .collapsed || isHovering || geometry.hoverRect(collapsedSize).contains(p))
+        let nearby = isShown && (model.presentation != .collapsed || isHovering || geometry.isInHoverRect(p, collapsedSize))
         if !nearby { ignoreHoverUntilMouseLeaves = false } // It has left, even if no event said so.
         panel.ignoresMouseEvents = !geometry.contains(p, model.size)
         sensor.ignoresMouseEvents = nearby
@@ -309,7 +312,8 @@ final class IslandController {
 
     private func timerChanged() {
         if model.timer.phase == .finished {
-            if !isAsleep { alarm.start() } // Otherwise didWake rings.
+            finishedAsleep = isAsleep
+            alarm.start()
         } else {
             alarm.stop()
             if model.presentation == .timerDone {

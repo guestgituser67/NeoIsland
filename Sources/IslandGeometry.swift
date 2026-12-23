@@ -42,6 +42,11 @@ struct PillGeometry: Equatable {
         return r
     }
 
+    /// Inside those bounds, including the screen's very top row, which reports y == maxY.
+    func isInHoverRect(_ p: CGPoint, _ size: PillSize) -> Bool {
+        hoverRect(size).insetBy(dx: 0, dy: -1).contains(p)
+    }
+
     /// Hovering is a little more generous than clicking: it includes the gap above the pill.
     func isHovered(_ p: CGPoint, _ size: PillSize) -> Bool {
         if contains(p, size) { return true }

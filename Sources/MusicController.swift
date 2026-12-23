@@ -136,7 +136,13 @@ final class MusicController: ObservableObject {
         guard key != artworkKey else { return }
         artworkKey = key
         artworkFailed = false
-        // The last cover stays up until the next one is ready, so skipping songs doesn't blink.
+        // The last cover stays up while the next one loads, so skipping songs doesn't blink, but
+        // not for long: the wrong cover is worse than none.
+        let oldArtwork = artwork
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self, self.artworkKey == key, self.artwork === oldArtwork else { return }
+            self.artwork = nil
+        }
         let fetch = fetchArtwork
         queue.async { [weak self] in
             fetch(track) { data in
