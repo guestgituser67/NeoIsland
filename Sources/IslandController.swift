@@ -1,0 +1,237 @@
+import AppKit
+import SwiftUI
+
+/// Owns the island's windows and decides when it is open, closed or hidden.
+///
+/// Two windows are used:
+///  - `panel` draws the pill. It is a fixed size so the animation never resizes a window, and
+///    it ignores the mouse except while the pointer is on the visible black shape.
+///  - `sensor` is invisible and exactly covers the small pill. It wakes us when the mouse
+///    arrives, so nothing has to watch the mouse the rest of the time.
+final class IslandController {
+    let model = IslandModel()
+
+    private let panel = IslandPanel()
+    private let sensor = IslandPanel()
+    private var geometry = PillGeometry(screen: .zero, topInset: 2)
+
+    private var isHovering = false
+    private var batteryPopup: BatteryEvent?
+    private var popupDismissal: DispatchWorkItem?
+    private var isShown = false
+    private var mouseMonitor: Any?
+    private var safetyTimer: Timer?
+    private var pendingCollapse: DispatchWorkItem?
+
+    private static let maxContentHeight: CGFloat = 220
+    private static let overshootMargin: CGFloat = 40
+
+    // MARK: Setup
+
+    func start() {
+        let tracking = MouseTrackingView()
+        tracking.onMouse = { [weak self] in self?.mouseChanged() }
+        let host = IslandHostingView(rootView: IslandView(model: model))
+        host.sizingOptions = []
+        host.frame = tracking.bounds
+        host.autoresizingMask = [.width, .height]
+        tracking.addSubview(host)
+        panel.contentView = tracking
+        panel.ignoresMouseEvents = true
+
+        let sensorView = MouseTrackingView()
+        sensorView.onMouse = { [weak self] in self?.mouseChanged() }
+        sensor.contentView = sensorView
+        // Setting this explicitly makes a see-through window receive the mouse.
+        sensor.ignoresMouseEvents = false
+
+        for window in [panel, sensor] {
+            window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        }
+
+        let nc = NotificationCenter.default
+        nc.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.layoutChanged()
+        }
+        let ws = NSWorkspace.shared.notificationCenter
+        ws.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.recheckFullScreen(spaceChanged: true)
+        }
+        ws.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.recheckFullScreen(spaceChanged: false)
+        }
+        ws.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.layoutChanged()
+            self?.model.battery.refresh()
+        }
+        layoutChanged()
+
+        model.battery.onEvent = { [weak self] in self?.showBatteryPopup($0) }
+        model.battery.start()
+    }
+
+    // MARK: Position and visibility
+
+    private var builtInScreen: NSScreen? {
+        NSScreen.screens.first { screen in
+            guard let id = Self.displayID(screen) else { return false }
+            return CGDisplayIsBuiltin(id) != 0
+        }
+    }
+
+    private static func displayID(_ screen: NSScreen) -> CGDirectDisplayID? {
+        screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
+    }
+
+    private func layoutChanged() {
+        if let screen = builtInScreen {
+            geometry = PillGeometry(screen: screen.frame, topInset: model.topInset)
+            let width = IslandModel.expandedWidth + Self.overshootMargin * 2
+            let height = model.topInset + Self.maxContentHeight + Self.overshootMargin
+            panel.setFrame(CGRect(x: screen.frame.midX - width / 2, y: screen.frame.maxY - height,
+                                  width: width, height: height), display: true)
+            sensor.setFrame(geometry.rect(collapsedSize), display: true)
+        }
+        recheckFullScreen(spaceChanged: true)
+        render(animated: false)
+    }
+
+    /// Full-screen transitions take a moment, so look again once they have settled.
+    private func recheckFullScreen(spaceChanged: Bool) {
+        updateVisibility(spaceChanged: spaceChanged)
+        for delay in [0.3, 1.0] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                self?.updateVisibility(spaceChanged: spaceChanged)
+            }
+        }
+    }
+
+    private func updateVisibility(spaceChanged: Bool) {
+        let show: Bool
+        if let screen = builtInScreen {
+            // When the menu bar slides down over a full-screen app, its windows move down too and
+            // look like a maximised window. So once hidden, allow for that until the Space changes.
+            let topSlack = isShown || spaceChanged ? screen.safeAreaInsets.top : 40
+            show = !isFullScreen(on: screen, topSlack: topSlack)
+        } else {
+            show = false // Lid closed with an external display: there is no built-in screen to sit on.
+        }
+        guard show != isShown else { return }
+        isShown = show
+        if show {
+            panel.orderFrontRegardless()
+            sensor.orderFrontRegardless()
+        } else {
+            batteryPopup = nil
+            setHovering(false)
+            render(animated: false)
+            panel.orderOut(nil)
+            sensor.orderOut(nil)
+        }
+    }
+
+    private func isFullScreen(on screen: NSScreen, topSlack: CGFloat) -> Bool {
+        guard let id = Self.displayID(screen),
+              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+        else { return false }
+        let windows = list.compactMap { info -> FullScreenDetector.Window? in
+            guard let pid = info[kCGWindowOwnerPID as String] as? Int,
+                  let layer = info[kCGWindowLayer as String] as? Int,
+                  let dict = info[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: dict as CFDictionary) else { return nil }
+            return .init(pid: pid, layer: layer, bounds: bounds)
+        }
+        return FullScreenDetector.isFullScreen(display: CGDisplayBounds(id), topSlack: topSlack, windows: windows)
+    }
+
+    // MARK: Mouse
+
+    private var collapsedSize: PillSize { model.size(for: .collapsed) }
+
+    private func mouseChanged() {
+        guard isShown else { return }
+        let p = NSEvent.mouseLocation
+        let onPill = geometry.contains(p, model.size)
+
+        if onPill {
+            pendingCollapse?.cancel()
+            pendingCollapse = nil
+            setHovering(true)
+        } else if isHovering, !geometry.isNear(p, model.size), pendingCollapse == nil {
+            // A short grace period forgives a mouse that just clips the edge.
+            let work = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.pendingCollapse = nil
+                if !self.geometry.isNear(NSEvent.mouseLocation, self.model.size) { self.setHovering(false) }
+            }
+            pendingCollapse = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+        }
+        updateMouseHandling(p)
+    }
+
+    /// Only the visible shape accepts clicks. While the mouse is close we follow it to keep
+    /// that exact; once it leaves, the sensor window takes over and we stop listening.
+    private func updateMouseHandling(_ p: CGPoint) {
+        let nearby = model.presentation != .collapsed || isHovering || geometry.rect(collapsedSize).contains(p)
+        panel.ignoresMouseEvents = !geometry.contains(p, model.size)
+        sensor.ignoresMouseEvents = nearby
+
+        if nearby, mouseMonitor == nil {
+            mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] _ in
+                self?.mouseChanged()
+            }
+            // Catches a pointer that jumped without sending movement events.
+            let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.mouseChanged() }
+            timer.tolerance = 0.3
+            RunLoop.main.add(timer, forMode: .common)
+            safetyTimer = timer
+        } else if !nearby, let monitor = mouseMonitor {
+            NSEvent.removeMonitor(monitor)
+            mouseMonitor = nil
+            safetyTimer?.invalidate()
+            safetyTimer = nil
+        }
+    }
+
+    private func setHovering(_ hovering: Bool) {
+        guard hovering != isHovering else { return }
+        isHovering = hovering
+        render(animated: true)
+    }
+
+    // MARK: State
+
+    private func showBatteryPopup(_ event: BatteryEvent) {
+        guard isShown, !isHovering else { return } // Already open: the level is on show.
+        popupDismissal?.cancel()
+        batteryPopup = event
+        render(animated: true)
+        let work = DispatchWorkItem { [weak self] in
+            self?.batteryPopup = nil
+            self?.render(animated: true)
+        }
+        popupDismissal = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: work)
+    }
+
+    private var currentPresentation: Presentation {
+        if isHovering { return .expanded }
+        if let batteryPopup { return .battery(batteryPopup) }
+        return .collapsed
+    }
+
+    private func render(animated: Bool) {
+        let next = currentPresentation
+        let size = model.size(for: next)
+        guard next != model.presentation || size != model.size else { return }
+
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let animation: Animation? = !animated || reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.72)
+        withAnimation(animation) {
+            model.presentation = next
+            model.size = size
+        }
+        updateMouseHandling(NSEvent.mouseLocation)
+    }
+}
