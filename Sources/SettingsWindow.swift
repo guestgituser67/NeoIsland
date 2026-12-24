@@ -36,6 +36,7 @@ struct SettingsView: View {
             Section("Features") {
                 Toggle("Music", isOn: $settings.showsMusic)
                 Toggle("Battery", isOn: $settings.showsBattery)
+                if settings.showsBattery { Toggle("Battery switches Low Power Mode", isOn: $settings.switchesLowPower) }
                 Toggle("Timer", isOn: $settings.showsTimer)
                 Toggle("Calendar", isOn: $settings.showsCalendar)
                 Toggle("Classes", isOn: $settings.showsClasses)

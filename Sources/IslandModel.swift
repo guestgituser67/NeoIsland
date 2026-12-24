@@ -18,6 +18,7 @@ final class IslandModel: ObservableObject {
 
     let settings: Settings
     let battery = BatteryMonitor()
+    let lowPower = LowPowerMode()
     let timer: CountdownTimer
     let music = MusicController()
     let classes: ClassController

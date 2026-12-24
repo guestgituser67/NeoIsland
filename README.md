@@ -12,7 +12,7 @@ NeoIsland is an independent project. It is not affiliated with, endorsed by or s
 ## Features
 
 - **Music:** shows the song, artist and artwork from Music or Spotify, with previous, play/pause and next. It never opens either app.
-- **Battery:** shows the percentage when the pill is open. It pops up briefly when you plug in, unplug or drop to 20%.
+- **Battery:** shows the percentage when the pill is open. It pops up briefly when you plug in, unplug or drop to 20%. Click it to turn Low Power Mode on or off, after an [optional setup step](#low-power-mode-button). It is yellow while Low Power Mode is on.
 - **Timer:** 1 or 5 minutes, or pick a length with − and + (hold to go faster), then press the orange button. The countdown shows in the small pill. At the end it rings and stays open until you press Dismiss.
 - **Classes:** your current class with the time left, the next one with its room, and a reminder before each class.
 - **Calendar:** your next event with a countdown, a pop-up ten minutes before, and a Join button for Zoom, Meet and Teams calls. Click an event to open it in Google Calendar.
@@ -92,6 +92,8 @@ NeoIsland asks only when a feature needs something, and every one of these is op
 
 It uses the internet only to download Spotify's album artwork and the calendars you add. The Claude Code feature also needs hooks added to Claude Code's settings by hand; see [Claude Code status](#claude-code-status).
 
+The [Low Power Mode button](#low-power-mode-button) also needs a rule that you add yourself, if you want it.
+
 ## Uninstall
 
 1. In NeoIsland's Settings, turn off **Launch at login**, then quit the app.
@@ -120,7 +122,52 @@ rm -rf ~/Library/Application\ Support/NeoIsland
 ```
 
 4. If you made a signing certificate, remove it with the command above.
-5. Delete the `~/NeoIsland` folder.
+5. If you set up the Low Power Mode button, remove its rule:
+
+```bash
+sudo rm /etc/sudoers.d/neoisland-low-power
+```
+
+6. Delete the `~/NeoIsland` folder.
+
+## Low Power Mode button
+
+This is optional. Without it the battery still shows its level and turns yellow in Low Power Mode, and clicking it only tells you about this step. To make it a plain label again, turn off **Battery switches Low Power Mode** in Settings.
+
+macOS lets only an administrator switch Low Power Mode, and Shortcuts on the Mac has no action for it. So the button needs a rule that lets your account, and no other, run exactly two commands without a password:
+
+```
+/usr/bin/pmset -a lowpowermode 0
+/usr/bin/pmset -a lowpowermode 1
+```
+
+The rule goes in a file of its own, `/etc/sudoers.d/neoisland-low-power`. NeoIsland never sees your password. Any other program you run could use the rule too, but only to switch Low Power Mode.
+
+1. Write the rule to a temporary file. This fills in your user name:
+
+```bash
+echo "$(id -un) ALL=(root) NOPASSWD: /usr/bin/pmset -a lowpowermode 0, /usr/bin/pmset -a lowpowermode 1" > "$TMPDIR/neoisland-low-power"
+```
+
+2. Read it, to see what you are allowing:
+
+```bash
+cat "$TMPDIR/neoisland-low-power"
+```
+
+3. Check it, and install it only if it is valid. macOS asks for your password:
+
+```bash
+visudo -cf "$TMPDIR/neoisland-low-power" && sudo install -o root -g wheel -m 0440 "$TMPDIR/neoisland-low-power" /etc/sudoers.d/neoisland-low-power
+```
+
+To undo it:
+
+```bash
+sudo rm /etc/sudoers.d/neoisland-low-power
+```
+
+The button switches Low Power Mode for both battery and power adapter. If System Settings > Battery was set to "Only on Battery" or "Only on Power Adapter", it becomes "Always" or "Never".
 
 ## Connecting music (once per app)
 
@@ -231,7 +278,7 @@ cd ~/NeoIsland && swiftc Tests/live_hover.swift -o build/live_hover && build/liv
 | `IslandController` | Decides when the pill is open, small or hidden; handles the mouse |
 | `IslandPanel`, `IslandView`, `IslandGeometry`, `IslandModel` | The window, its drawing, its shape and its state |
 | `Liquid` | The pill's liquid outline, its springs, and noticing a file dragged nearby |
-| `BatteryMonitor`, `CountdownTimer`, `MusicController`, `MusicScripts` | The features |
+| `BatteryMonitor`, `LowPowerMode`, `CountdownTimer`, `MusicController`, `MusicScripts` | The features |
 | `CalendarController`, `CalendarFetcher`, `CalendarLinks`, `CalendarOpener` | Keeping calendars up to date, their links, and opening events |
 | `ClassSchedule`, `ClassViews`, `ClassSettings` | Your weekly classes |
 | `ICalendar`, `CalendarFeed`, `Recurrence`, `CalendarTime`, `CalendarTimeZones`, `MeetingLink`, `CalendarAgenda` | Reading calendar files and choosing what is next |
@@ -261,6 +308,9 @@ Song details come from Music's and Spotify's AppleScript interfaces. The apps al
 
 **Battery**
 - [ ] Plug in and unplug the charger: a pop-up shows for about three seconds.
+- [ ] Before the setup step, click the battery: it tells you about the setup and changes nothing.
+- [ ] After it, click the battery: it turns yellow, and System Settings agrees. Click again: it goes back.
+- [ ] Switch Low Power Mode in System Settings with the pill open: the battery changes colour at once.
 
 **Timer**
 - [ ] Press **1m**. The countdown shows in the small pill, then it rings and Dismiss works.

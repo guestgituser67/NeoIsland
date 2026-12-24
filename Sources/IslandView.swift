@@ -28,7 +28,7 @@ struct IslandView: View {
             case .fileDrag(let drag): FileDragView(drag: drag)
             case .dictating: DictationView(dictation: model.dictation, session: model.dictation.session).padding(.horizontal, 16)
             case .dictationMessage(let message): DictationMessageView(session: model.dictation.session, message: message)
-            case .popup(.battery(let event)): BatteryPopupView(event: event, battery: model.battery)
+            case .popup(.battery(let event)): BatteryPopupView(event: event, battery: model.battery, lowPower: model.lowPower)
             case .popup(.schoolClass(let meeting)): ClassSoonView(meeting: meeting, classes: model.classes)
             case .popup(.calendar(let events)): CalendarSoonView(events: events, calendars: model.calendars)
             }
@@ -124,6 +124,7 @@ struct ExpandedView: View {
     @ObservedObject var settings: Settings
     @ObservedObject var music: MusicController
     @ObservedObject var battery: BatteryMonitor
+    @ObservedObject var lowPower: LowPowerMode
     @ObservedObject var calendars: CalendarController
     @ObservedObject var claude: ClaudeMonitor
     @ObservedObject var shelf: FileShelf
@@ -133,6 +134,7 @@ struct ExpandedView: View {
         self.model = model
         (settings, music, battery, classes) = (model.settings, model.music, model.battery, model.classes)
         (calendars, claude, shelf) = (model.calendars, model.claude, model.shelf)
+        lowPower = model.lowPower
     }
 
     var body: some View {
@@ -153,11 +155,21 @@ struct ExpandedView: View {
         case .claude: ClaudeRow(claude: model.claude)
         case .shelf: ShelfRow(shelf: model.shelf, airDrop: model.airDrop, onDragMove: model.onDragOut)
         case .controls:
-            HStack(spacing: 6) {
-                if settings.showsTimer { TimerRow(timer: model.timer) }
-                Spacer(minLength: 0)
-                if settings.showsDictation { MicButton(dictation: model.dictation) }
-                if let state = battery.state { BatteryLabel(state: state).padding(.trailing, 4) }
+            if let message = lowPower.message {
+                LowPowerMessageRow(lowPower: lowPower, message: message)
+            } else {
+                HStack(spacing: 6) {
+                    if settings.showsTimer { TimerRow(timer: model.timer) }
+                    Spacer(minLength: 0)
+                    if settings.showsDictation { MicButton(dictation: model.dictation) }
+                    if let state = battery.state {
+                        if settings.switchesLowPower {
+                            BatteryButton(state: state, lowPower: lowPower)
+                        } else {
+                            BatteryLabel(state: state, lowPower: lowPower).padding(.trailing, 4)
+                        }
+                    }
+                }
             }
         case .nothing:
             Text(settings.showsClasses || settings.showsCalendar || settings.showsClaude || settings.showsShelf ? "Nothing to show right now" : "All features are turned off in Settings")

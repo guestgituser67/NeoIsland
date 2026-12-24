@@ -154,6 +154,7 @@ final class IslandController {
         isDisplayAsleep = false
         layoutChanged()
         model.battery.refresh()
+        model.lowPower.refresh()
         model.timer.tick()
         // macOS wakes briefly in the background while the lid is shut, so the timer may have
         // finished already, unheard. Ring again now that someone is here.

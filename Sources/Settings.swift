@@ -15,6 +15,8 @@ final class Settings: ObservableObject {
     @Published var liquidEffects: LiquidEffects { didSet { save(liquidEffects.rawValue, "liquidEffects") } }
     @Published var showsMusic: Bool { didSet { save(showsMusic, "showsMusic") } }
     @Published var showsBattery: Bool { didSet { save(showsBattery, "showsBattery") } }
+    /// Whether the battery is a button for Low Power Mode.
+    @Published var switchesLowPower: Bool { didSet { save(switchesLowPower, "switchesLowPower") } }
     @Published var showsTimer: Bool { didSet { save(showsTimer, "showsTimer") } }
     @Published var showsCalendar: Bool { didSet { save(showsCalendar, "showsCalendar") } }
     @Published var showsClasses: Bool { didSet { save(showsClasses, "showsClasses") } }
@@ -42,6 +44,7 @@ final class Settings: ObservableObject {
         liquidEffects = defaults.string(forKey: "liquidEffects").flatMap(LiquidEffects.init) ?? .subtle
         showsMusic = flag("showsMusic")
         showsBattery = flag("showsBattery")
+        switchesLowPower = flag("switchesLowPower")
         showsTimer = flag("showsTimer")
         showsCalendar = flag("showsCalendar")
         showsClasses = flag("showsClasses")
