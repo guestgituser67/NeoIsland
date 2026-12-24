@@ -41,7 +41,7 @@ xcode-select --install
 2. Get the code. The other instructions here assume it is in `~/NeoIsland`:
 
 ```bash
-git clone https://github.com/guestgituser67/NeoIsland.git ~/NeoIsland
+git clone https://github.com/guestgituser67/NotchlessIsland.git ~/NeoIsland
 ```
 
 3. Build it:
