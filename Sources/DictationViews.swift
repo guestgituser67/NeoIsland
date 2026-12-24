@@ -67,6 +67,8 @@ struct DictationView: View {
             .fixedSize(horizontal: false, vertical: true)
             .frame(height: 30, alignment: .bottom)
             .clipped()
+            // Clipping only hides the older lines. They would still cover the buttons and take their clicks.
+            .allowsHitTesting(false)
     }
 
     private var placeholder: String {
