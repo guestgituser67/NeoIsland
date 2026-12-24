@@ -8,8 +8,9 @@ struct IslandView: View {
             content
         }
         .frame(width: model.size.width, height: model.size.height, alignment: .top)
-        .background(Color.black)
         .clipShape(RoundedRectangle(cornerRadius: model.size.radius, style: .continuous))
+        // Behind the clipped contents, so it can bulge past them without stretching them.
+        .background(LiquidBackground(liquid: model.liquid, radius: model.size.radius))
         .padding(.top, model.topInset)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .environment(\.colorScheme, .dark)

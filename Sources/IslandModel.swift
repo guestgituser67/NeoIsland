@@ -26,6 +26,7 @@ final class IslandModel: ObservableObject {
     let claude: ClaudeMonitor
     let shelf: FileShelf
     let airDrop = AirDrop()
+    let liquid = LiquidMotion()
     /// Called while a file is dragged out, because the island gets no mouse events meanwhile.
     var onDragOut: () -> Void = {}
 

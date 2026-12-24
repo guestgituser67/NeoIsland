@@ -8,6 +8,7 @@ struct SettingsView: View {
     let model: IslandModel
     let recorder: ShortcutRecorder
     let permissions: DictationPermissions
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Form {
@@ -19,6 +20,13 @@ struct SettingsView: View {
                 LabeledContent("Distance from top") {
                     Slider(value: whole($settings.topInset), in: Settings.topInsetRange)
                     Text("\(Int(settings.topInset))").monospacedDigit().frame(width: 32, alignment: .trailing)
+                }
+                Picker("Liquid effects", selection: $settings.liquidEffects) {
+                    ForEach(LiquidEffects.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .disabled(reduceMotion)
+                if reduceMotion {
+                    Text("Liquid effects are off while Reduce Motion is on in System Settings.").font(.callout).foregroundStyle(.secondary)
                 }
                 Button("Reset Size and Position") {
                     settings.pillWidth = Settings.defaultWidth

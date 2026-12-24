@@ -12,6 +12,7 @@ final class Settings: ObservableObject {
 
     @Published var pillWidth: Double { didSet { save(pillWidth, "pillWidth") } }
     @Published var topInset: Double { didSet { save(topInset, "topInset") } }
+    @Published var liquidEffects: LiquidEffects { didSet { save(liquidEffects.rawValue, "liquidEffects") } }
     @Published var showsMusic: Bool { didSet { save(showsMusic, "showsMusic") } }
     @Published var showsBattery: Bool { didSet { save(showsBattery, "showsBattery") } }
     @Published var showsTimer: Bool { didSet { save(showsTimer, "showsTimer") } }
@@ -38,6 +39,7 @@ final class Settings: ObservableObject {
         func flag(_ key: String) -> Bool { defaults.object(forKey: key) == nil ? true : defaults.bool(forKey: key) }
         pillWidth = number("pillWidth", Self.defaultWidth, Self.widthRange)
         topInset = number("topInset", Self.defaultTopInset, Self.topInsetRange)
+        liquidEffects = defaults.string(forKey: "liquidEffects").flatMap(LiquidEffects.init) ?? .subtle
         showsMusic = flag("showsMusic")
         showsBattery = flag("showsBattery")
         showsTimer = flag("showsTimer")

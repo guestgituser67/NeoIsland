@@ -19,7 +19,8 @@ NeoIsland is an independent project. It is not affiliated with, endorsed by or s
 - **Dictation:** press the microphone button or Control-Option-D, talk, and press it again. The words appear in the pill as you speak, then go in where your cursor was. Escape cancels.
 - **Claude Code:** shows when Claude is working, has finished, or is waiting for you.
 - **File shelf:** drag files onto the pill to keep them handy. Open the pill to drag them out again, one at a time or all together, or send them with AirDrop.
-- **Settings:** pill width, distance from the top, each feature on or off, your calendars, the dictation shortcut, hide in full screen, launch at login.
+- **Liquid effects:** the pill reaches for a file you drag near it, gulps when you drop it in, and dents a little when your pointer hits its edge. Choose Off, Subtle or Playful in Settings. They are always off while macOS's Reduce Motion is on.
+- **Settings:** pill width, distance from the top, liquid effects, each feature on or off, your calendars, the dictation shortcut, hide in full screen, launch at login.
 
 ## Requirements
 
@@ -229,6 +230,7 @@ cd ~/NeoIsland && swiftc Tests/live_hover.swift -o build/live_hover && build/liv
 | --- | --- |
 | `IslandController` | Decides when the pill is open, small or hidden; handles the mouse |
 | `IslandPanel`, `IslandView`, `IslandGeometry`, `IslandModel` | The window, its drawing, its shape and its state |
+| `Liquid` | The pill's liquid outline, its springs, and noticing a file dragged nearby |
 | `BatteryMonitor`, `CountdownTimer`, `MusicController`, `MusicScripts` | The features |
 | `CalendarController`, `CalendarFetcher`, `CalendarLinks`, `CalendarOpener` | Keeping calendars up to date, their links, and opening events |
 | `ClassSchedule`, `ClassViews`, `ClassSettings` | Your weekly classes |
@@ -252,7 +254,10 @@ Song details come from Music's and Spotify's AppleScript interfaces. The apps al
 - [ ] It opens and closes smoothly, with a slight bounce and no flicker when you move slowly across its edges.
 - [ ] Typing in another app carries on while you use the pill.
 - [ ] It follows you to other Spaces, disappears in full screen and comes back afterwards.
-- [ ] System Settings > Accessibility > Motion > Reduce Motion: the pill changes size without bouncing.
+- [ ] System Settings > Accessibility > Motion > Reduce Motion: the pill changes size without bouncing, and Liquid effects is greyed out in Settings.
+- [ ] Drag a file slowly past the pill: the nearest edge stretches towards it and springs back. Drop one in: the pill gulps.
+- [ ] Drag a file elsewhere, or select text near the pill: nothing happens.
+- [ ] Flick the pointer into an edge of the small pill: it dents slightly and still opens at once.
 
 **Battery**
 - [ ] Plug in and unplug the charger: a pop-up shows for about three seconds.

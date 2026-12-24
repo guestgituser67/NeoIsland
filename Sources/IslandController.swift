@@ -43,6 +43,9 @@ final class IslandController {
     /// What a file dragged over the pill is.
     private var fileDrag: FileDrag?
     private var fileDragEnd: DispatchWorkItem?
+    private let nearbyDrag = NearbyFileDrag()
+    /// Whether the pointer was on the small pill's shape when last looked at.
+    private var wasTouching = false
 
     private static let maxContentHeight: CGFloat = 390
     private static let overshootMargin: CGFloat = 40
@@ -70,6 +73,15 @@ final class IslandController {
         panel.contentView = tracking
         panel.ignoresMouseEvents = true
 
+        model.liquid.view = host
+        nearbyDrag.isClose = { [weak self] in
+            guard let self else { return false }
+            // A little beyond the furthest reach of any effect.
+            return self.geometry.rect(self.model.size).insetBy(dx: -140, dy: -140).contains(self.pointer())
+        }
+        nearbyDrag.onMove = { [weak self] in self?.pullTowardFile() }
+        nearbyDrag.onEnd = { [weak self] in self?.model.liquid.release() }
+
         sensor.contentView = makeSensingView()
         // Setting this explicitly makes a see-through window receive the mouse.
         sensor.ignoresMouseEvents = false
@@ -85,6 +97,9 @@ final class IslandController {
         ws.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
             self?.recheckFullScreen(spaceChanged: false)
         }
+        ws.addObserver(forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.updateLiquid()
+        }
         ws.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
             self?.isAsleep = true
             self?.render(animated: false)
@@ -92,6 +107,7 @@ final class IslandController {
         for (name, isAsleep) in [(NSWorkspace.screensDidSleepNotification, true), (NSWorkspace.screensDidWakeNotification, false)] {
             ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 self?.isDisplayAsleep = isAsleep
+                self?.updateLiquid()
                 self?.render(animated: false)
             }
         }
@@ -125,7 +141,11 @@ final class IslandController {
             guard let self, case .fileDrag = self.model.presentation else { return false }
             return self.geometry.contains(point, self.model.size)
         }
-        view.onDrop = { [weak self] in self?.model.shelf.add($0) }
+        view.onDrop = { [weak self] urls in
+            guard let self else { return }
+            self.model.shelf.add(urls)
+            self.model.liquid.swallow(at: self.pointer(), pill: self.geometry.rect(self.model.size))
+        }
         return view
     }
 
@@ -157,6 +177,7 @@ final class IslandController {
         for window in [panel, sensor] { (window.contentView as? ShelfDropView)?.isOn = settings.showsShelf }
 
         updateWindowBehavior()
+        updateLiquid()
         model.topInset = settings.topInset
         layoutChanged(spaceChanged: false)
     }
@@ -227,6 +248,7 @@ final class IslandController {
         }
         guard show != isShown else { return }
         isShown = show
+        updateLiquid()
         if show {
             panel.orderFrontRegardless()
             sensor.orderFrontRegardless()
@@ -268,6 +290,16 @@ final class IslandController {
         if ignoreHoverUntilMouseLeaves, !geometry.isNear(p, model.size) { ignoreHoverUntilMouseLeaves = false }
         if let rest = restingPointer, hypot(p.x - rest.x, p.y - rest.y) > 2 { restingPointer = nil }
         let onPill = geometry.isHovered(p, model.size) && !ignoreHoverUntilMouseLeaves && restingPointer == nil
+
+        // Looks only: what follows opens the pill just as fast.
+        let isTouching = geometry.isHovered(p, collapsedSize)
+        if onPill, isTouching, !wasTouching, !isHovering, model.presentation == .collapsed, NSEvent.pressedMouseButtons == 0 {
+            // How far the mouse last moved, so nothing has to follow it before it gets here. Here y points down.
+            let step = CGGetLastMouseDelta()
+            model.liquid.bump(at: p, movement: CGVector(dx: CGFloat(step.x), dy: -CGFloat(step.y)),
+                              pill: geometry.rect(collapsedSize), radius: collapsedSize.radius)
+        }
+        wasTouching = isTouching
 
         if onPill {
             pendingCollapse?.cancel()
@@ -316,6 +348,21 @@ final class IslandController {
             safetyTimer = nil
         }
     }
+
+    // MARK: Liquid effects
+
+    private func updateLiquid() {
+        let isOff = !isShown || isDisplayAsleep || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        model.liquid.effects = isOff ? .off : settings.liquidEffects
+        // Without the shelf there is nowhere to drop a file, so don't reach for one.
+        nearbyDrag.isOn = model.liquid.effects != .off && settings.showsShelf
+    }
+
+    private func pullTowardFile() {
+        model.liquid.pull(toward: pointer(), pill: geometry.rect(model.size), radius: model.size.radius)
+    }
+
+    // MARK: Dragged files
 
     /// A drag is followed exactly like the mouse; it only changes what the open pill shows.
     private func fileDragChanged(_ drag: FileDrag?) {
