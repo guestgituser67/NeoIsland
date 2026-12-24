@@ -151,6 +151,7 @@ final class IslandController {
         settings.showsCalendar ? model.calendars.start() : model.calendars.stop()
         settings.showsClasses ? model.classes.start(reminderMinutes: settings.classReminder) : model.classes.stop()
         settings.showsDictation ? model.dictation.start(shortcut: settings.dictationShortcut) : model.dictation.stop()
+        model.claude.finishedFor = TimeInterval(settings.claudeFinishedSeconds)
         settings.showsClaude ? model.claude.start() : model.claude.stop()
         if !settings.showsTimer { model.timer.cancel() }
         for window in [panel, sensor] { (window.contentView as? ShelfDropView)?.isOn = settings.showsShelf }

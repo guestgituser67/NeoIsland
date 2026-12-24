@@ -6,6 +6,8 @@ final class Settings: ObservableObject {
     static let widthRange: ClosedRange<Double> = 120...300
     static let topInsetRange: ClosedRange<Double> = 0...60
     static let classReminders = [0, 3, 5, 10]
+    static let claudeFinishedChoices = [15, 30, 60, 90]
+    static let defaultClaudeFinishedSeconds = 60
     static let defaultWidth = 180.0, defaultTopInset = 2.0
 
     @Published var pillWidth: Double { didSet { save(pillWidth, "pillWidth") } }
@@ -20,6 +22,8 @@ final class Settings: ObservableObject {
     @Published var showsDictation: Bool { didSet { save(showsDictation, "showsDictation") } }
     @Published var dictationShortcut: Shortcut { didSet { save(dictationShortcut.stored, "dictationShortcut") } }
     @Published var showsClaude: Bool { didSet { save(showsClaude, "showsClaude") } }
+    /// How long "Finished" stays, counted from when Claude finished.
+    @Published var claudeFinishedSeconds: Int { didSet { save(claudeFinishedSeconds, "claudeFinishedSeconds") } }
     @Published var showsShelf: Bool { didSet { save(showsShelf, "showsShelf") } }
     @Published var hidesInFullScreen: Bool { didSet { save(hidesInFullScreen, "hidesInFullScreen") } }
 
@@ -43,6 +47,8 @@ final class Settings: ObservableObject {
         showsDictation = flag("showsDictation")
         dictationShortcut = Shortcut(stored: defaults.object(forKey: "dictationShortcut")) ?? .standard
         showsClaude = flag("showsClaude")
+        claudeFinishedSeconds = (defaults.object(forKey: "claudeFinishedSeconds") as? Int)
+            .flatMap { Self.claudeFinishedChoices.contains($0) ? $0 : nil } ?? Self.defaultClaudeFinishedSeconds
         showsShelf = flag("showsShelf")
         hidesInFullScreen = flag("hidesInFullScreen")
     }

@@ -40,6 +40,13 @@ struct SettingsView: View {
             if settings.showsDictation {
                 DictationSettings(settings: settings, dictation: model.dictation, recorder: recorder, permissions: permissions)
             }
+            if settings.showsClaude {
+                Section("Claude Code") {
+                    Picker("Show \u{201C}Finished\u{201D} for", selection: $settings.claudeFinishedSeconds) {
+                        ForEach(Settings.claudeFinishedChoices, id: \.self) { Text("\($0) seconds").tag($0) }
+                    }
+                }
+            }
             Section("Behavior") {
                 Toggle("Hide in full-screen apps", isOn: $settings.hidesInFullScreen)
                 Toggle("Launch at login", isOn: Binding(get: { login.isOn }, set: { login.set($0) }))

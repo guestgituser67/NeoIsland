@@ -11,7 +11,7 @@ enum ClaudeState: String, CaseIterable {
         case .waiting: return 12 * 3600
         case .working: return 20 * 60
         case .failed: return 5 * 60
-        case .finished: return 90
+        case .finished: return TimeInterval(Settings.defaultClaudeFinishedSeconds) // Can be changed in Settings.
         }
     }
 }
@@ -60,8 +60,8 @@ struct ClaudeStatus: Equatable {
 
     init() {}
 
-    init(notes: [ClaudeNote], now: Date) {
-        let current = notes.filter { $0.isCurrent(at: now) }
+    init(notes: [ClaudeNote], now: Date, finishedFor: TimeInterval = ClaudeState.finished.lifetime) {
+        let current = notes.filter { $0.isCurrent(at: now, finishedFor: finishedFor) }
         for conversation in Dictionary(grouping: current, by: \.session).values {
             let states = Set(conversation.map(\.state))
             counts[ClaudeState.allCases.first(where: states.contains)!, default: 0] += 1
@@ -69,14 +69,16 @@ struct ClaudeStatus: Equatable {
     }
 
     /// When the answer changes next if nothing else happens.
-    static func nextExpiry(of notes: [ClaudeNote], now: Date) -> Date? {
-        notes.filter { $0.isCurrent(at: now) }.map(\.expiry).min()
+    static func nextExpiry(of notes: [ClaudeNote], now: Date, finishedFor: TimeInterval = ClaudeState.finished.lifetime) -> Date? {
+        notes.filter { $0.isCurrent(at: now, finishedFor: finishedFor) }.map { $0.expiry(finishedFor: finishedFor) }.min()
     }
 }
 
 private extension ClaudeNote {
-    var expiry: Date { date.addingTimeInterval(state.lifetime) }
+    func expiry(finishedFor: TimeInterval) -> Date { date.addingTimeInterval(state == .finished ? finishedFor : state.lifetime) }
 
     /// A date well in the future means the clock was changed, and would otherwise never expire.
-    func isCurrent(at now: Date) -> Bool { date <= now.addingTimeInterval(60) && now < expiry }
+    func isCurrent(at now: Date, finishedFor: TimeInterval) -> Bool {
+        date <= now.addingTimeInterval(60) && now < expiry(finishedFor: finishedFor)
+    }
 }

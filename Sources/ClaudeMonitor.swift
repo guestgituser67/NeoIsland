@@ -4,6 +4,11 @@ import Foundation
 final class ClaudeMonitor: ObservableObject {
     @Published private(set) var status = ClaudeStatus()
 
+    /// How long "Finished" stays, from Settings.
+    var finishedFor = ClaudeState.finished.lifetime {
+        didSet { if finishedFor != oldValue, folderWatch != nil { refreshSoon() } }
+    }
+
     private let home: URL
     private let script: URL?
     private let now: () -> Date
@@ -108,14 +113,14 @@ final class ClaudeMonitor: ObservableObject {
         watchProcesses(Set(notes.map(\.process)))
 
         expiry?.cancel()
-        if let date = ClaudeStatus.nextExpiry(of: notes, now: now) {
+        if let date = ClaudeStatus.nextExpiry(of: notes, now: now, finishedFor: finishedFor) {
             let work = DispatchWorkItem { [weak self] in self?.refresh() }
             expiry = work
             // Wall-clock time, so that time asleep counts.
             DispatchQueue.main.asyncAfter(wallDeadline: .now() + date.timeIntervalSince(now) + 0.1, execute: work)
         }
 
-        let new = ClaudeStatus(notes: notes, now: now)
+        let new = ClaudeStatus(notes: notes, now: now, finishedFor: finishedFor)
         if new != status { status = new }
     }
 
