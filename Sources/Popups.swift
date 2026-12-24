@@ -2,18 +2,20 @@
 enum Popup: Equatable {
     case battery(BatteryEvent)
     case calendar([CalendarEvent])
+    case schoolClass(ClassMeeting)
 
     var seconds: Double {
         switch self {
         case .battery: return 3
         case .calendar: return 10
+        case .schoolClass: return 5
         }
     }
 
     /// Stays as it is under the pointer, because opening the pill would move its button away.
     var hasButton: Bool {
         switch self {
-        case .battery: return false
+        case .battery, .schoolClass: return false
         case .calendar: return true
         }
     }
@@ -21,7 +23,7 @@ enum Popup: Equatable {
     /// Higher wins when two arrive together.
     var urgency: Int {
         switch self {
-        case .calendar: return 3
+        case .calendar, .schoolClass: return 3
         case .battery(.low): return 2
         case .battery: return 1
         }
@@ -30,7 +32,7 @@ enum Popup: Equatable {
     /// Whether it should be shown later if the pill is hidden or busy, or if something more urgent comes up.
     var canWait: Bool {
         switch self {
-        case .battery(.low), .calendar: return true
+        case .battery(.low), .calendar, .schoolClass: return true
         case .battery: return false
         }
     }

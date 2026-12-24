@@ -5,6 +5,7 @@ import ServiceManagement
 final class Settings: ObservableObject {
     static let widthRange: ClosedRange<Double> = 120...300
     static let topInsetRange: ClosedRange<Double> = 0...60
+    static let classReminders = [0, 3, 5, 10]
     static let defaultWidth = 180.0, defaultTopInset = 2.0
 
     @Published var pillWidth: Double { didSet { save(pillWidth, "pillWidth") } }
@@ -13,6 +14,9 @@ final class Settings: ObservableObject {
     @Published var showsBattery: Bool { didSet { save(showsBattery, "showsBattery") } }
     @Published var showsTimer: Bool { didSet { save(showsTimer, "showsTimer") } }
     @Published var showsCalendar: Bool { didSet { save(showsCalendar, "showsCalendar") } }
+    @Published var showsClasses: Bool { didSet { save(showsClasses, "showsClasses") } }
+    /// Minutes before a class. 0 is off.
+    @Published var classReminder: Int { didSet { save(classReminder, "classReminder") } }
     @Published var showsDictation: Bool { didSet { save(showsDictation, "showsDictation") } }
     @Published var dictationShortcut: Shortcut { didSet { save(dictationShortcut.stored, "dictationShortcut") } }
     @Published var showsClaude: Bool { didSet { save(showsClaude, "showsClaude") } }
@@ -34,6 +38,8 @@ final class Settings: ObservableObject {
         showsBattery = flag("showsBattery")
         showsTimer = flag("showsTimer")
         showsCalendar = flag("showsCalendar")
+        showsClasses = flag("showsClasses")
+        classReminder = (defaults.object(forKey: "classReminder") as? Int).flatMap { Self.classReminders.contains($0) ? $0 : nil } ?? 5
         showsDictation = flag("showsDictation")
         dictationShortcut = Shortcut(stored: defaults.object(forKey: "dictationShortcut")) ?? .standard
         showsClaude = flag("showsClaude")

@@ -20,6 +20,7 @@ final class IslandModel: ObservableObject {
     let battery = BatteryMonitor()
     let timer: CountdownTimer
     let music = MusicController()
+    let classes: ClassController
     let calendars: CalendarController
     let dictation: DictationController
     let claude: ClaudeMonitor
@@ -37,6 +38,7 @@ final class IslandModel: ObservableObject {
         self.calendars = calendars
         self.dictation = dictation
         self.claude = claude
+        classes = ClassController(defaults: settings.defaults)
         shelf = FileShelf(defaults: settings.defaults)
         size = Self.collapsedSize(width: settings.pillWidth)
         topInset = settings.topInset
@@ -48,6 +50,7 @@ final class IslandModel: ObservableObject {
         // Calendars take up no room until one has been added.
         let hasCalendars = settings.showsCalendar && !calendars.sources.isEmpty
         if settings.showsMusic, music.hasSomethingToShow { rows.append(.music) }
+        if !classes.upcoming.isEmpty { rows.append(.classes(classes.upcoming.count)) }
         if hasCalendars, !calendars.upcoming.isEmpty || calendars.hasTrouble { rows.append(.events(max(calendars.upcoming.count, 1))) }
         if claude.status.mostUrgent != nil { rows.append(.claude) }
         if settings.showsShelf, !shelf.items.isEmpty { rows.append(.shelf) }
@@ -61,6 +64,7 @@ final class IslandModel: ObservableObject {
 
     var smallPill: SmallPill {
         SmallPill.choose(IslandActivity(
+            secondsToClass: classes.imminent.map { $0.start.timeIntervalSince(classes.now) },
             secondsToEvent: calendars.imminent.map { $0.start.timeIntervalSince(calendars.now) },
             secondsOnTimer: timer.phase == .running ? TimeInterval(timer.secondsLeft) : nil,
             isTimerPaused: timer.phase == .paused,
@@ -81,6 +85,7 @@ final class IslandModel: ObservableObject {
             return PillSize(width: Self.expandedWidth, height: height, radius: min(30, height / 2))
         case .popup(.battery): return PillSize(width: 260, height: 40, radius: 20)
         case .popup(.calendar): return PillSize(width: 340, height: 52, radius: 26)
+        case .popup(.schoolClass): return PillSize(width: 340, height: 40, radius: 20)
         case .timerDone: return PillSize(width: 300, height: 52, radius: 26)
         case .fileDrag: return PillSize(width: Self.expandedWidth, height: 76, radius: 30)
         case .dictating: return PillSize(width: 360, height: 88, radius: 30)

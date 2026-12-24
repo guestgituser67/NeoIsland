@@ -28,6 +28,7 @@ struct IslandView: View {
             case .dictating: DictationView(dictation: model.dictation, session: model.dictation.session).padding(.horizontal, 16)
             case .dictationMessage(let message): DictationMessageView(session: model.dictation.session, message: message)
             case .popup(.battery(let event)): BatteryPopupView(event: event, battery: model.battery)
+            case .popup(.schoolClass(let meeting)): ClassSoonView(meeting: meeting, classes: model.classes)
             case .popup(.calendar(let events)): CalendarSoonView(events: events, calendars: model.calendars)
             }
         }
@@ -60,10 +61,11 @@ struct CollapsedView: View {
     @ObservedObject var calendars: CalendarController
     @ObservedObject var claude: ClaudeMonitor
     @ObservedObject var shelf: FileShelf
+    @ObservedObject var classes: ClassController
 
     init(model: IslandModel) {
         self.model = model
-        settings = model.settings
+        (settings, classes) = (model.settings, model.classes)
         (timer, music, calendars, claude, shelf) = (model.timer, model.music, model.calendars, model.claude, model.shelf)
     }
 
@@ -73,6 +75,12 @@ struct CollapsedView: View {
         HStack {
             if showsArtwork { ArtworkView(image: music.artwork, size: 18) }
             switch model.smallPill {
+            case .schoolClass:
+                if let next = classes.imminent {
+                    Image(systemName: "graduationcap.fill").foregroundStyle(.teal)
+                    Spacer()
+                    Text(CalendarText.countdown(to: next.start, now: classes.now)).monospacedDigit()
+                }
             case .event:
                 if let event = calendars.imminent {
                     Image(systemName: "calendar").foregroundStyle(calendars.color(of: event))
@@ -118,10 +126,11 @@ struct ExpandedView: View {
     @ObservedObject var calendars: CalendarController
     @ObservedObject var claude: ClaudeMonitor
     @ObservedObject var shelf: FileShelf
+    @ObservedObject var classes: ClassController
 
     init(model: IslandModel) {
         self.model = model
-        (settings, music, battery) = (model.settings, model.music, model.battery)
+        (settings, music, battery, classes) = (model.settings, model.music, model.battery, model.classes)
         (calendars, claude, shelf) = (model.calendars, model.claude, model.shelf)
     }
 
@@ -138,6 +147,7 @@ struct ExpandedView: View {
     @ViewBuilder private func content(of row: IslandRow) -> some View {
         switch row {
         case .music: MusicRow(music: music)
+        case .classes: ClassRows(classes: classes)
         case .events: CalendarRows(calendars: calendars)
         case .claude: ClaudeRow(claude: model.claude)
         case .shelf: ShelfRow(shelf: model.shelf, airDrop: model.airDrop, onDragMove: model.onDragOut)
@@ -149,7 +159,7 @@ struct ExpandedView: View {
                 if let state = battery.state { BatteryLabel(state: state).padding(.trailing, 4) }
             }
         case .nothing:
-            Text(settings.showsCalendar || settings.showsClaude || settings.showsShelf ? "Nothing to show right now" : "All features are turned off in Settings")
+            Text(settings.showsClasses || settings.showsCalendar || settings.showsClaude || settings.showsShelf ? "Nothing to show right now" : "All features are turned off in Settings")
                 .font(.system(size: 12)).foregroundStyle(.gray)
         }
     }

@@ -14,6 +14,7 @@ NeoIsland is an independent project. It is not affiliated with, endorsed by or s
 - **Music:** shows the song, artist and artwork from Music or Spotify, with previous, play/pause and next. It never opens either app.
 - **Battery:** shows the percentage when the pill is open. It pops up briefly when you plug in, unplug or drop to 20%.
 - **Timer:** 1 or 5 minutes, or pick a length with − and + (hold to go faster), then press the orange button. The countdown shows in the small pill. At the end it rings and stays open until you press Dismiss.
+- **Classes:** your current class with the time left, the next one with its room, and a reminder before each class.
 - **Calendar:** your next event with a countdown, a pop-up ten minutes before, and a Join button for Zoom, Meet and Teams calls. Click an event to open it in Google Calendar.
 - **Dictation:** press the microphone button or Control-Option-D, talk, and press it again. The words appear in the pill as you speak, then go in where your cursor was. Escape cancels.
 - **Claude Code:** shows when Claude is working, has finished, or is waiting for you.
@@ -99,7 +100,7 @@ It uses the internet only to download Spotify's album artwork and the calendars 
 ~/NeoIsland/remove-claude-hooks.sh
 ```
 
-3. Delete its settings, saved files list, calendar links and permissions. A command that finds nothing to delete just says so.
+3. Delete its settings, class schedule, saved files list, calendar links and permissions. A command that finds nothing to delete just says so.
 
 ```bash
 defaults delete local.neoisland.NeoIsland
@@ -143,6 +144,14 @@ Calendars refresh every five minutes, on waking, and when you press **Refresh No
 
 Invitations you declined are hidden when NeoIsland can tell whose calendar it is, which it can for your main Google calendar.
 
+## Adding your classes
+
+In Settings, under **Classes**, press **Add Class** and fill in its name, room, times and days. Classes repeat every week. If one meets at different times on different days, add it once for each time.
+
+Before each class a short reminder pops up, and the small pill counts down. Choose 3, 5 or 10 minutes, or turn it off. After the day's last class nothing shows until the next school day. For holidays, turn on **On a break** and choose the day school starts again.
+
+Your schedule is kept only in the app's settings on this Mac. It has nothing to do with the calendars above.
+
 ## Dictation
 
 Your voice is turned into text by macOS itself, on this Mac. Apple says this recogniser never sends sound to its servers, and NeoIsland has no online alternative: if your language isn't available on this Mac, it says so instead. Nothing is recorded or saved. It needs macOS 26 or later.
@@ -180,7 +189,7 @@ Pressing AirDrop makes NeoIsland the active app for a moment, because macOS need
 
 ## When several things happen at once
 
-The small pill shows the most urgent one, in this order: a timer or event in its last two minutes, Claude waiting for you, an event in the next ten minutes or a running timer (whichever ends first), Claude working or finished, a paused timer, music, files on the shelf. Open the pill to see the rest. While you dictate, the pill shows only that, so you always know the microphone is on.
+The small pill shows the most urgent one, in this order: a class that is about to start, a timer or event in its last two minutes, Claude waiting for you, an event in the next ten minutes or a running timer (whichever ends first), Claude working or finished, a paused timer, music, files on the shelf. Open the pill to see the rest. While you dictate, the pill shows only that, so you always know the microphone is on.
 
 ## Good to know
 
@@ -222,6 +231,7 @@ cd ~/NeoIsland && swiftc Tests/live_hover.swift -o build/live_hover && build/liv
 | `IslandPanel`, `IslandView`, `IslandGeometry`, `IslandModel` | The window, its drawing, its shape and its state |
 | `BatteryMonitor`, `CountdownTimer`, `MusicController`, `MusicScripts` | The features |
 | `CalendarController`, `CalendarFetcher`, `CalendarLinks`, `CalendarOpener` | Keeping calendars up to date, their links, and opening events |
+| `ClassSchedule`, `ClassViews`, `ClassSettings` | Your weekly classes |
 | `ICalendar`, `CalendarFeed`, `Recurrence`, `CalendarTime`, `CalendarTimeZones`, `MeetingLink`, `CalendarAgenda` | Reading calendar files and choosing what is next |
 | `DictationController`, `DictationSession`, `SpeechRecognizer`, `Microphone`, `Transcript` | Dictation, from microphone to words |
 | `TextInserter`, `Clipboard`, `Shortcut` | Putting the words where the cursor is, and the global shortcut |

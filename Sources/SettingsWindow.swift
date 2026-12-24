@@ -30,11 +30,13 @@ struct SettingsView: View {
                 Toggle("Battery", isOn: $settings.showsBattery)
                 Toggle("Timer", isOn: $settings.showsTimer)
                 Toggle("Calendar", isOn: $settings.showsCalendar)
+                Toggle("Classes", isOn: $settings.showsClasses)
                 Toggle("Dictation", isOn: $settings.showsDictation)
                 Toggle("Claude Code", isOn: $settings.showsClaude)
                 Toggle("File shelf", isOn: $settings.showsShelf)
             }
             if settings.showsCalendar { CalendarSettings(calendars: model.calendars) }
+            if settings.showsClasses { ClassSettings(settings: settings, classes: model.classes) }
             if settings.showsDictation {
                 DictationSettings(settings: settings, dictation: model.dictation, recorder: recorder, permissions: permissions)
             }

@@ -44,7 +44,7 @@ final class IslandController {
     private var fileDrag: FileDrag?
     private var fileDragEnd: DispatchWorkItem?
 
-    private static let maxContentHeight: CGFloat = 300
+    private static let maxContentHeight: CGFloat = 390
     private static let overshootMargin: CGFloat = 40
 
     private var laterChecks: [DispatchWorkItem] = []
@@ -98,13 +98,14 @@ final class IslandController {
         ws.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in self?.didWake() }
         model.battery.onEvent = { [weak self] in self?.show(.battery($0)) }
         model.timer.onChange = { [weak self] in self?.timerChanged() }
+        model.classes.onSoon = { [weak self] in self?.show(.schoolClass($0)) }
         model.calendars.onSoon = { [weak self] in self?.show(.calendar($0)) }
         model.calendars.onOpen = { [weak self] in self?.close() }
         model.dictation.canShow = { [weak self] in self?.builtInScreen != nil }
         model.dictation.onChange = { [weak self] in self?.dictationChanged() }
         model.onDragOut = { [weak self] in self?.mouseChanged() }
         // Rows come and go, so the pill may need a new size.
-        contentWatcher = Publishers.Merge4(model.music.objectWillChange, model.calendars.objectWillChange, model.claude.objectWillChange, model.shelf.objectWillChange)
+        contentWatcher = Publishers.Merge5(model.music.objectWillChange, model.classes.objectWillChange, model.calendars.objectWillChange, model.claude.objectWillChange, model.shelf.objectWillChange)
             .receive(on: DispatchQueue.main).sink { [weak self] in self?.render(animated: true) }
 
         applySettings()
@@ -139,6 +140,7 @@ final class IslandController {
         if finishedAsleep, model.timer.phase == .finished { alarm.start() }
         finishedAsleep = false
         model.music.refresh(after: 1)
+        model.classes.tick()
         model.calendars.wake()
         model.shelf.refresh()
     }
@@ -147,6 +149,7 @@ final class IslandController {
         settings.showsMusic ? model.music.start() : model.music.stop()
         settings.showsBattery ? model.battery.start() : model.battery.stop()
         settings.showsCalendar ? model.calendars.start() : model.calendars.stop()
+        settings.showsClasses ? model.classes.start(reminderMinutes: settings.classReminder) : model.classes.stop()
         settings.showsDictation ? model.dictation.start(shortcut: settings.dictationShortcut) : model.dictation.stop()
         settings.showsClaude ? model.claude.start() : model.claude.stop()
         if !settings.showsTimer { model.timer.cancel() }
@@ -368,6 +371,7 @@ final class IslandController {
         switch popup {
         case .battery(.low): return model.battery.state?.isLow == true ? popup : nil
         case .battery: return model.battery.state != nil ? popup : nil
+        case .schoolClass(let meeting): return model.classes.stillDue(meeting).map(Popup.schoolClass)
         case .calendar(let events):
             // Any of them may have been moved, cancelled or switched off meanwhile.
             let due = model.calendars.stillDue(events)

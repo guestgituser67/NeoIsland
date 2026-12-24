@@ -6,6 +6,8 @@ import Foundation
 
 /// What is going on right now.
 struct IslandActivity: Equatable {
+    /// Only set in the minutes before a class for which a reminder was asked.
+    var secondsToClass: TimeInterval?
     /// Only set in the ten minutes before the next event.
     var secondsToEvent: TimeInterval?
     /// Only set while the timer is running.
@@ -18,12 +20,13 @@ struct IslandActivity: Equatable {
 
 /// The one thing the small pill shows: an icon on the left and a short value on the right.
 enum SmallPill: Equatable {
-    case event, timer, claude(ClaudeState), music, files(Int), empty
+    case schoolClass, event, timer, claude(ClaudeState), music, files(Int), empty
 
     /// A countdown this close to its end can't wait, not even for Claude.
     static let lastMoments: TimeInterval = 2 * 60
 
     static func choose(_ now: IslandActivity) -> SmallPill {
+        if now.secondsToClass != nil { return .schoolClass } // Asked for, short, and there is a room to get to.
         // Of two countdowns, the one that ends first matters more.
         let event = now.secondsToEvent ?? .infinity, timer = now.secondsOnTimer ?? .infinity
         let countdown: SmallPill? = min(event, timer) == .infinity ? nil : event <= timer ? .event : .timer
@@ -41,6 +44,7 @@ enum SmallPill: Equatable {
 /// The rows of the open pill, always in this order so that nothing moves about.
 enum IslandRow: Hashable {
     case music
+    case classes(Int)
     case events(Int)
     case claude
     case shelf
@@ -54,7 +58,7 @@ enum IslandRow: Hashable {
     var height: CGFloat {
         switch self {
         case .music, .shelf: return 44
-        case .events(let count): return CGFloat(count) * (Self.eventHeight + Self.eventSpacing) - Self.eventSpacing
+        case .classes(let count), .events(let count): return CGFloat(count) * (Self.eventHeight + Self.eventSpacing) - Self.eventSpacing
         case .claude, .controls: return 28
         case .nothing: return 12
         }
