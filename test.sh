@@ -45,7 +45,7 @@ start() {
     groups_run+=($name)
     { "$@"; echo "exit $?" } > "build/$name.log" 2>&1 &
 }
-for name in logic timer music clicks island hover events together snapshots; do
+for name in logic timer music clicks island hover events together screen snapshots; do
     start $name build/test-main $name "$PWD/build/snapshots"
 done
 start calendar build/test-calendar

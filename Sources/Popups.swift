@@ -55,7 +55,12 @@ struct PopupQueue {
             let all = others.filter { other in !new.contains { $0.id == other.id } } + new
             popup = .calendar(all.sorted { $0.start < $1.start })
             waiting.removeAll { $0.isCalendar }
-            if current?.isCalendar == true { current = nil }
+            // One that is up already is brought up to date in place, even under the pointer. Taking it
+            // away there would open the pill and move the Join button.
+            if case .calendar(let shown) = current {
+                current = isFree ? popup : popup.keeping(shown.first)
+                return
+            }
         }
         if isFree, popup.urgency >= current?.urgency ?? 0 {
             if popup != current { putBack() }
@@ -90,6 +95,15 @@ struct PopupQueue {
     mutating func clear() {
         current = nil
         waiting = []
+    }
+}
+
+extension Popup {
+    /// Leaves the event on show where it is, so that Join can't turn into another meeting's button.
+    func keeping(_ shown: CalendarEvent?) -> Popup {
+        guard case .calendar(var events) = self, let index = events.firstIndex(where: { $0.id == shown?.id }) else { return self }
+        events.insert(events.remove(at: index), at: 0)
+        return .calendar(events)
     }
 }
 

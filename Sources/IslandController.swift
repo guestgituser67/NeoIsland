@@ -32,10 +32,14 @@ final class IslandController {
     let alarm = Alarm()
     private var isAsleep = false
     private var isDisplayAsleep = false
+    private var isLocked = false
     private var finishedAsleep = false
     private var isShown = false
     /// Whether the front app is full screen, as far as can be told. See `updateVisibility`.
     private var isInFullScreen = false
+    private var fullScreenWatch: Timer?
+    /// How many looks in a row disagreed with `isInFullScreen`.
+    private var surprises = 0
     private var mouseMonitors: [Any] = []
     private var safetyTimer: Timer?
     private var pendingCollapse: DispatchWorkItem?
@@ -87,12 +91,19 @@ final class IslandController {
         }
         ws.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
             self?.isAsleep = true
+            self?.updateFullScreenWatch()
             self?.render(animated: false)
         }
         for (name, isAsleep) in [(NSWorkspace.screensDidSleepNotification, true), (NSWorkspace.screensDidWakeNotification, false)] {
             ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 self?.isDisplayAsleep = isAsleep
+                self?.updateFullScreenWatch()
                 self?.render(animated: false)
+            }
+        }
+        for (name, isLocked) in [("com.apple.screenIsLocked", true), ("com.apple.screenIsUnlocked", false)] {
+            DistributedNotificationCenter.default().addObserver(forName: .init(name), object: nil, queue: .main) { [weak self] _ in
+                self?.lockChanged(isLocked)
             }
         }
         ws.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in self?.didWake() }
@@ -129,9 +140,16 @@ final class IslandController {
         return view
     }
 
+    /// The Mac wakes before it is unlocked, so a pop-up that waited for waking has to wait for this too.
+    func lockChanged(_ isLocked: Bool) {
+        self.isLocked = isLocked
+        render(animated: false)
+    }
+
     private func didWake() {
         isAsleep = false
         isDisplayAsleep = false
+        updateFullScreenWatch()
         layoutChanged()
         model.battery.refresh()
         model.lowPower.refresh()
@@ -158,6 +176,7 @@ final class IslandController {
         for window in [panel, sensor] { (window.contentView as? ShelfDropView)?.isOn = settings.showsShelf }
 
         updateWindowBehavior()
+        updateFullScreenWatch()
         model.topInset = settings.topInset
         layoutChanged(spaceChanged: false)
     }
@@ -216,12 +235,10 @@ final class IslandController {
     }
 
     private func updateVisibility(spaceChanged: Bool) {
+        surprises = 0
         let show: Bool
         if let screen = builtInScreen {
-            // When the menu bar slides down over a full-screen app, its windows move down too and
-            // look like a maximised window. So once in full screen, allow for that until the Space changes.
-            let topSlack = isInFullScreen && !spaceChanged ? 40 : screen.safeAreaInsets.top
-            isInFullScreen = isFullScreen(on: screen, topSlack: topSlack)
+            isInFullScreen = isFullScreen(on: screen, spaceChanged: spaceChanged)
             show = !hidesInFullScreen || !isInFullScreen
         } else {
             show = false // Lid closed with an external display: there is no built-in screen to sit on.
@@ -242,21 +259,42 @@ final class IslandController {
         updateMouseHandling(pointer())
     }
 
-    private func isFullScreen(on screen: NSScreen, topSlack: CGFloat) -> Bool {
+    /// Some apps fill the screen, or stop doing so, without a new Space or another app coming to
+    /// the front, and macOS doesn't announce it. So take a look now and then, which costs a third
+    /// of a millisecond.
+    private func updateFullScreenWatch() {
+        let isNeeded = settings.hidesInFullScreen && !isAsleep && !isDisplayAsleep
+        guard isNeeded != (fullScreenWatch != nil) else { return }
+        fullScreenWatch?.invalidate()
+        fullScreenWatch = nil
+        surprises = 0
+        guard isNeeded else { return }
+        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in self?.lookForFullScreen() }
+        timer.tolerance = 0.5
+        RunLoop.main.add(timer, forMode: .common)
+        fullScreenWatch = timer
+    }
+
+    /// Two looks in a row have to agree, because windows slide about while Spaces change.
+    private func lookForFullScreen() {
+        guard let screen = builtInScreen, isFullScreen(on: screen, spaceChanged: false) != isInFullScreen else { surprises = 0; return }
+        surprises += 1
+        guard surprises == 2 else { return }
+        updateVisibility(spaceChanged: false)
+    }
+
+    private func isFullScreen(on screen: NSScreen, spaceChanged: Bool) -> Bool {
         guard let id = Self.displayID(screen) else { return false }
+        // When the menu bar slides down over a full-screen app, its windows move down too and
+        // look like a maximised window. So once in full screen, allow for that until the Space changes.
+        let topSlack = isInFullScreen && !spaceChanged ? 40 : screen.safeAreaInsets.top
         return FullScreenDetector.isFullScreen(display: CGDisplayBounds(id), topSlack: topSlack, windows: listWindows())
     }
 
     private static func windowsOnScreen() -> [FullScreenDetector.Window] {
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
         else { return [] }
-        return list.compactMap { info -> FullScreenDetector.Window? in
-            guard let pid = info[kCGWindowOwnerPID as String] as? Int,
-                  let layer = info[kCGWindowLayer as String] as? Int,
-                  let dict = info[kCGWindowBounds as String] as? NSDictionary,
-                  let bounds = CGRect(dictionaryRepresentation: dict as CFDictionary) else { return nil }
-            return .init(pid: pid, layer: layer, bounds: bounds)
-        }
+        return list.compactMap(FullScreenDetector.Window.init(info:))
     }
 
     // MARK: Mouse
@@ -358,7 +396,7 @@ final class IslandController {
 
     /// Pop-ups wait while nobody can see the pill, or while it shows something that matters more.
     private var isCovered: Bool {
-        !isShown || isAsleep || isDisplayAsleep || model.timer.phase == .finished || !model.dictation.session.isIdle
+        !isShown || isAsleep || isDisplayAsleep || isLocked || model.timer.phase == .finished || !model.dictation.session.isIdle
     }
 
     private func show(_ popup: Popup) {
@@ -377,7 +415,8 @@ final class IslandController {
         case .calendar(let events):
             // Any of them may have been moved, cancelled or switched off meanwhile.
             let due = model.calendars.stillDue(events)
-            return due.isEmpty ? nil : .calendar(due)
+            guard !due.isEmpty else { return nil }
+            return isHovering ? Popup.calendar(due).keeping(events.first) : .calendar(due)
         }
     }
 

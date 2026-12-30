@@ -242,6 +242,7 @@ The small pill shows the most urgent one, in this order: a class that is about t
 
 - **Sleep:** time asleep counts towards a timer, but a sleeping Mac can't ring. If the timer ends while it sleeps, it rings on waking.
 - **Full screen:** while the pill is hidden, a finished timer still rings, and the alert is waiting when you leave full screen.
+- **Locked screen:** event, class and low battery pop-ups wait until you unlock the Mac.
 - **Lid closed with an external display:** the pill is hidden, because it only lives on the built-in display.
 - **Hidden menu bar:** if macOS is set to hide the menu bar on the desktop as well, a window filling the whole screen looks the same as a full-screen app, so the pill hides. Turn off "Hide in full-screen apps" if that bothers you.
 - **Moving the app:** if you use Launch at login, turn it off before moving the folder, then on again afterwards.
@@ -262,7 +263,7 @@ macOS may still ask about saved calendar links after a rebuild, because the Keyc
 ~/NeoIsland/test.sh
 ```
 
-This takes about 20 seconds, briefly shows a second pill, and rings once. It also saves a picture of every state in `build/snapshots`.
+This takes about 45 seconds, briefly shows a second pill, and rings once. It also saves a picture of every state in `build/snapshots`.
 
 `Tests/live_hover.swift` checks hovering and click-through on the running app. It moves your pointer for about ten seconds, so it isn't part of `test.sh`:
 

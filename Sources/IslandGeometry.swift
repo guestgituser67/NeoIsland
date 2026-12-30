@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 
 /// Size of the pill in one of its states.
 struct PillSize: Equatable {
@@ -61,7 +62,22 @@ struct PillGeometry: Equatable {
 }
 
 enum FullScreenDetector {
-    struct Window { var pid: Int; var layer: Int; var bounds: CGRect }
+    struct Window {
+        var pid: Int, layer: Int, bounds: CGRect
+
+        init(pid: Int, layer: Int, bounds: CGRect) { (self.pid, self.layer, self.bounds) = (pid, layer, bounds) }
+
+        /// Reads one entry of macOS's window list. Returns nil for an invisible window: some apps
+        /// keep one as big as the screen, and it covers nothing.
+        init?(info: [String: Any]) {
+            guard let pid = info[kCGWindowOwnerPID as String] as? Int,
+                  let layer = info[kCGWindowLayer as String] as? Int,
+                  let dict = info[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: dict as CFDictionary),
+                  info[kCGWindowAlpha as String] as? Double ?? 1 > 0.01 else { return nil }
+            self.init(pid: pid, layer: layer, bounds: bounds)
+        }
+    }
 
     /// Ordinary windows can't cover the menu bar, so an app whose windows reach from the very
     /// top of the display to the very bottom is full screen. Windows are considered per app

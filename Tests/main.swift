@@ -88,6 +88,12 @@ if group == "logic" {
     check("empty desktop", !full([]))
     let menuDown = [W(pid: 1, layer: 0, bounds: r(0, 30, 1637, 41)), W(pid: 1, layer: 0, bounds: r(0, 88, 1637, 936))]
     check("full screen with the menu bar pulled down needs the slack", full(menuDown, slack: 40) && !full(menuDown))
+    /// As macOS lists it.
+    func listed(alpha: Double) -> W? {
+        W(info: ["kCGWindowOwnerPID": 1, "kCGWindowLayer": 0, "kCGWindowAlpha": alpha, "kCGWindowBounds": display.dictionaryRepresentation])
+    }
+    check("reads a window from macOS's list", listed(alpha: 1).map { full([$0]) } == true)
+    check("an invisible window as big as the screen doesn't count", listed(alpha: 0) == nil)
 }
 
 // MARK: Battery
@@ -121,6 +127,18 @@ if group == "logic" {
     check("then shows", q.current == .battery(.low))
     stale.update { _ in nil }; stale.showNext()
     check("unless it's no longer true", stale.current == nil)
+    func event(_ name: String, _ start: Double) -> CalendarEvent {
+        CalendarEvent(uid: name, title: name, start: Date(timeIntervalSince1970: start), end: Date(timeIntervalSince1970: start + 60), isAllDay: false, source: UUID())
+    }
+    let first = event("First", 0), second = event("Second", 60)
+    var due = PopupQueue()
+    due.add(.calendar([first]), isFree: true)
+    due.add(.calendar([second]), isFree: false) // Not free, because the pointer is on it.
+    check("a second event joins the pop-up under the pointer", due.current == .calendar([first, second]))
+    due.add(.calendar([event("Earlier", -60)]), isFree: false)
+    if case .calendar(let all) = due.current { check("an earlier one can't take over its Join button", all.map(\.title) == ["First", "Earlier", "Second"]) }
+    due.finishCurrent(); due.showNext()
+    check("and isn't shown again afterwards", due.current == nil)
 }
 
 // MARK: What the small pill shows
@@ -564,6 +582,11 @@ if group == "events" {
     check("shows what's on now and next", model.calendars.upcoming.map(\.title) == ["Now", "Standup"] && model.rows == [.events(2), .controls])
     isOnPill = true; island.mouseChanged(); wait(0.1)
     check("the pop-up stays put under the pointer, so Join can be pressed", model.presentation == .popup(.calendar(soon)))
+    madeUp.set([("Now", -5, 30, ""), ("Standup", 8, 30, "https://meet.google.com/abc-defg-hij"), ("Also", 7, 30, ""), ("Lunch", 60, 30, "")])
+    model.calendars.refresh(); wait(0.4)
+    if case .popup(.calendar(let both)) = model.presentation {
+        check("even when an earlier event comes due", both.map(\.title) == ["Standup", "Also"])
+    } else { check("even when an earlier event comes due", false) }
     model.calendars.onOpen?()
     check("opening something closes it", model.presentation == .collapsed)
     island.mouseChanged()
@@ -711,12 +734,19 @@ if group == "together" {
     }
     func isUpToDate(_ live: NSView) -> Bool { wait(0.8); let fresh = host(); defer { _ = fresh.0 }; 
         let (a, b) = (picture(live), picture(fresh.1))
-        if a != b { // Leave them for a person to compare.
+        let isSame = looksTheSame(a, b)
+        if !isSame { // Leave them for a person to compare.
             for (name, data) in [("live", a), ("fresh", b)] {
                 try? NSBitmapImageRep(data: data!)?.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: snapshotFolder + "/differs-\(name).png"))
             }
         }
-        return a == b
+        return isSame
+    }
+    /// macOS rounds a few pixels differently from one drawing to the next, by one step in 255.
+    func looksTheSame(_ a: Data?, _ b: Data?) -> Bool {
+        guard let a = a.flatMap(NSBitmapImageRep.init), let b = b.flatMap(NSBitmapImageRep.init), let x = a.bitmapData, let y = b.bitmapData,
+              a.bytesPerRow == b.bytesPerRow, a.pixelsHigh == b.pixelsHigh else { return false }
+        return (0..<a.bytesPerRow * a.pixelsHigh).allSatisfy { abs(Int(x[$0]) - Int(y[$0])) <= 2 }
     }
     let live = host()
     s.model.shelf.add([file]); wait(0.3)
@@ -730,6 +760,56 @@ if group == "together" {
     check("open pill: Clear leaves nothing behind", !s.model.rows.contains(.shelf) && isUpToDate(live.1))
     s.end()
     check("never activated", !NSApp.isActive)
+}
+
+// MARK: Full screen and the lock screen, when nothing announces them
+if group == "screen" {
+    func wait(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
+    guard let id = NSScreen.screens.compactMap({ $0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID }).first(where: { CGDisplayIsBuiltin($0) != 0 })
+    else { print("SKIP no built-in display"); exit(0) }
+    let screen = CGDisplayBounds(id)
+    let settings = Settings(defaults: MemoryDefaults())
+    settings.showsMusic = false; settings.showsBattery = false; settings.showsClaude = false; settings.showsDictation = false; settings.showsShelf = false
+    let madeUp = MadeUpCalendars()
+    let island = IslandController(settings: settings, calendars: madeUp.controller())
+    var windows: [FullScreenDetector.Window] = []
+    island.pointer = { CGPoint(x: screen.midX, y: 0) }
+    island.listWindows = { windows }
+    island.start()
+    let panels = NSApp.windows.filter { $0 is IslandPanel }
+    func isVisible() -> Bool { panels.allSatisfy(\.isVisible) }
+    let full = [FullScreenDetector.Window(pid: 1, layer: 0, bounds: screen)]
+    wait(8.3) // The looks taken after starting are over.
+    check("shows on an ordinary desktop", panels.count == 2 && isVisible())
+    windows = full; wait(1); windows = []; wait(4)
+    check("a window that fills the screen for a moment changes nothing", isVisible())
+    windows = full; wait(5.2)
+    check("hides when an app fills the screen without a new Space", !isVisible())
+    windows = []; wait(5.2)
+    check("comes back when it stops, without switching apps", isVisible())
+    windows = full
+    NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didActivateApplicationNotification, object: nil); wait(1.3)
+    let wasHidden = !isVisible()
+    windows = []; wait(5.2)
+    check("also when switching apps was what hid it", wasHidden && isVisible())
+    settings.hidesInFullScreen = false; wait(0.1)
+    windows = full; wait(5.2)
+    check("stays when it is told not to hide", isVisible())
+    windows = []
+
+    // Waking up at the lock screen.
+    func soon() -> [String]? { if case .popup(.calendar(let events)) = island.model.presentation { return events.map(\.title) } else { return nil } }
+    let workspace = NSWorkspace.shared.notificationCenter
+    workspace.post(name: NSWorkspace.willSleepNotification, object: nil)
+    island.lockChanged(true)
+    madeUp.set([("Standup", 8, 30, "")])
+    _ = island.model.calendars.add(name: "Work", link: "https://example.com/a.ics"); wait(0.4)
+    workspace.post(name: NSWorkspace.didWakeNotification, object: nil); wait(0.1)
+    check("no pop-up behind the lock screen", soon() == nil)
+    island.lockChanged(false)
+    check("it comes when the Mac is unlocked", soon() == ["Standup"])
+    island.lockChanged(true); island.lockChanged(false)
+    check("and again if the Mac was locked while it was up", soon() == ["Standup"])
 }
 
 // MARK: Snapshots
